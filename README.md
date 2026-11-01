@@ -2,11 +2,11 @@
 
 ![Python](https://img.shields.io/badge/python-3.12-blue.svg)
 ![License](https://img.shields.io/badge/licence-AGPL--3.0-green.svg)
-![Version](https://img.shields.io/badge/version-1.0.0-orange.svg)
+![Version](https://img.shields.io/badge/version-1.1.0-orange.svg)
 
 This repository provides a modular Text-To-Speech (TTS) toolkit built on the yui-mhcp `BaseModel` interface, featuring the `Tacotron-2` synthesizer, the `WaveGlow` vocoder, and the `SV2TTS` extension for zero-shot voice cloning.
 
-Check the [CHANGELOG](https://github.com/yui-mhcp/yui-mhcp/blob/main/CHANGELOG.md) file to have a global overview of the latest modifications! :yum:
+Check the [CHANGELOG](CHANGELOG.md) file for the latest updates of this project, and the [global CHANGELOG](https://github.com/yui-mhcp/yui-mhcp/blob/main/CHANGELOG.md) for a cross-project overview ! :yum:
 
 ## Project structure
 

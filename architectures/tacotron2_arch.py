@@ -16,12 +16,14 @@ import collections
 import numpy as np
 import keras.ops as K
 
+from keras.src.backend.common.masking import get_keras_mask, set_keras_mask
+
 
 from utils import pad_to_multiple
 from utils.keras import TensorSpec, ops
 
 from .hparams import HParams
-from .current_blocks import _get_var
+from .current_blocks import _get_var, backend_rnn
 from .simple_models import simple_cnn
 from .layers import CustomRNNDropoutCell, CustomEmbedding, ConcatEmbedding, ConcatMode, HParamsLSA, LocationSensitiveAttention
 
@@ -273,17 +275,17 @@ def Tacotron2Encoder(vocab_size,
                 embedding_dim, name = 'embedding_resizing'
             )(spk_embed)
 
-        mask = x._keras_mask
+        mask = get_keras_mask(x)
 
         spk_embed   = keras.layers.Masking()(spk_embed)
         output      = ConcatEmbedding(concat_mode = concat_mode)([x, spk_embed])
-        output._keras_mask = mask
+        set_keras_mask(output, mask)
 
         if _pos == 'start':
             output = keras.layers.Dense(
                 embedding_dim, kernel_initializer = _eye_init, name = 'embedding_projection'
             )(output)
-            output._keras_mask = mask
+            set_keras_mask(output, mask)
         
         return spk_input, output
 
@@ -565,7 +567,7 @@ class Tacotron2Decoder(keras.Model):
         if training:
             self.cell.get_dropout_mask(prenet_out, memory, initial_state, training = training)
 
-        _, cell_outputs, _ = keras.src.backend.rnn(
+        _, cell_outputs, _ = backend_rnn(
             step,
             inputs  = prenet_out,
             initial_states  = initial_state,
@@ -598,12 +600,9 @@ class Tacotron2Decoder(keras.Model):
         if training:
             self.cell.reset_dropout_mask()
         
-        try:
-            outputs._keras_mask = mask
-            stop_tokens._keras_mask = mask
-        except AttributeError:
-            pass
-        
+        set_keras_mask(outputs, mask)
+        set_keras_mask(stop_tokens, mask)
+
         return outputs, stop_tokens, mask
 
     def infer(self,
@@ -827,9 +826,8 @@ class Tacotron2(keras.Model):
         encoder_output  = self.encoder(
             encoder_input, training = training
         )
-        if getattr(encoder_output, '_keras_mask', None) is not None:
-            encoder_mask = encoder_output._keras_mask
-        else:
+        encoder_mask = get_keras_mask(encoder_output)
+        if encoder_mask is None:
             tokens = encoder_input[0] if isinstance(encoder_input, (list, tuple)) else encoder_input
             encoder_mask = tokens != self.hparams.encoder_pad_token
         
@@ -879,9 +877,8 @@ class Tacotron2(keras.Model):
              ):
         # encoder_output shape == [batch_size, seq_in_len, encoder_embedding_dim]
         encoder_output  = self.encoder(inputs, training = training)
-        if getattr(encoder_output, '_keras_mask', None) is not None:
-            encoder_mask = encoder_output._keras_mask
-        else:
+        encoder_mask = get_keras_mask(encoder_output)
+        if encoder_mask is None:
             tokens = inputs[0] if isinstance(inputs, (list, tuple)) else inputs
             encoder_mask = tokens != self.hparams.encoder_pad_token
         

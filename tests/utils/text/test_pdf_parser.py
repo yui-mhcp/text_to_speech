@@ -10,9 +10,10 @@
 # limitations under the License.
 
 """ Tests for the layout analysis of ``utils.text.parsers.pdf_parser`` : the grouping of the blocks of
-a page into lines, then of the lines into paragraphs, with non-text items (images) in between """
+a page into lines, then of the lines into paragraphs, with non-text items (images) in between, and the words cut
+by pdfium (`\\x02`) joined """
 
-from utils.text.parsers.pdf_parser import group_blocks_in_lines, group_lines_in_paragraphs
+from utils.text.parsers.pdf_parser import group_blocks_in_lines, group_lines_in_paragraphs, join_cut_words
 
 def _text(text, y, x = 0.1, font_size = 10.):
     return {'text' : text, 'box' : [x, y, x + 0.3, y + 0.02], 'font_size' : font_size}
@@ -36,3 +37,17 @@ def test_an_image_is_a_paragraph_of_its_own():
     assert [p.get('type', 'text') for p in paragraphs] == ['text', 'image', 'text']
     assert paragraphs[0]['text'] == 'A first line'
     assert paragraphs[2]['text'].split() == ['A', 'second', 'line', 'continued']
+
+def test_the_cut_words_are_joined():
+    assert join_cut_words('Ta\x02 ble et chai\x02\r\nse') == 'Table et chaise'
+    assert join_cut_words('fin de ta\x02') == 'fin de ta'
+    assert join_cut_words('fin de ta\x02', keep_last = True) == 'fin de ta\x02'
+
+def test_a_word_cut_inside_a_line_or_at_its_end_is_joined():
+    """ Two blocks of a line (`Ta\\x02` + `ble`), a word cut between two lines, a cut ending a paragraph """
+    lines = group_blocks_in_lines([_text('Une Ta\x02', 0.1), _text('ble', 0.1, x = 0.45), _text('et une chai\x02', 0.13)])
+    assert [line['text'] for line in lines] == ['Une Table', 'et une chai\x02']
+    lines = lines + [_text('se, puis un mot cou\x02', 0.16)]
+    paragraphs = group_lines_in_paragraphs(lines)
+    assert all('\x02' not in p['text'] for p in paragraphs)
+    assert ' '.join(p['text'] for p in paragraphs).split() == ['Une', 'Table', 'et', 'une', 'chaise,', 'puis', 'un', 'mot', 'cou']

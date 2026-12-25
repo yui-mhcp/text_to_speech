@@ -15,8 +15,9 @@ import time
 import shutil
 import numpy as np
 
-from utils import dump_json, load_json, var_from_str, time_to_string, plot, plot_embedding
+from utils import dump_json, load_json, time_to_string, plot, plot_embedding
 from .audio_io import display_audio, read_audio, write_audio
+from .audio_processing import resample_audio
 from .mkv_utils import extract_audio, extract_subtitles, parse_subtitles
 
 _min_time       = 0.05
@@ -44,6 +45,13 @@ Special commands :
 
 Note : commas are used to separate fields. If you want to put a comma inside a value, do not put space after it, it will be automatically added (for instance 'names = a,b' becomes 'names = a, b')
 """
+
+def _var_from_str(value):
+    """ The value of `value` interpreted as json, or `value` itself if it is not a valid json """
+    try:
+        return json.loads(value)
+    except ValueError:
+        return value
 
 class AudioAnnotation(object):
     """
@@ -286,8 +294,7 @@ class AudioAnnotation(object):
             if rate is None: rate = self.rate
             audio = self.filename
             if self.rate and rate != self.rate:
-                ratio = rate / self.rate
-                audio = resample(audio, int(len(audio) * ratio))
+                audio, _ = resample_audio(audio, self.rate, rate)
             if self.rate is None: self.rate = rate
             return rate, audio
         
@@ -519,9 +526,9 @@ class AudioAnnotation(object):
                         value = sep.join(key_value_text.split(sep)[1:])
                     else: key, value = default, key_value_text
 
-                    infos[key] = var_from_str(value)
+                    infos[key] = _var_from_str(value)
             else:
-                infos = {default : var_from_str(new_infos)}
+                infos = {default : _var_from_str(new_infos)}
             
             for k, v in infos.items():
                 if isinstance(v, str) and ',' in v and ', ' not in v:
@@ -648,7 +655,7 @@ class AudioAnnotation(object):
                 - verbose       : verbosity level (0, 1, 2)
         """
         if name is not None and not isinstance(name, (list, tuple)): name = [name]
-        if idx is not None and not isinstance(nidxaidxme, (list, tuple, np.ndarray)):
+        if idx is not None and not isinstance(idx, (list, tuple, np.ndarray)):
             idx = [idx]
         
         if verbose and name is not None:

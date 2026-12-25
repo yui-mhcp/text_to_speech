@@ -14,7 +14,8 @@ import logging
 
 from functools import cached_property
 
-from .. import timer, graph_compile
+from loggers import timer
+from utils.keras import graph_compile
 from .runtime import Runtime
 
 logger  = logging.getLogger(__name__)
@@ -26,11 +27,11 @@ class KerasRuntime(Runtime):
 
         Unlike inference-only runtimes, the wrapped `keras.Model` is usually **injected** via
         `engine = ...` (built / restored by the `models` layer, which owns `architectures` and
-        `custom_train_objects`) rather than loaded from `path`. This keeps `utils.keras.runtimes`
+        `custom_train_objects`) rather than loaded from `path`. This keeps `runtimes`
         free of any upward dependency on the `models` layer. `load_engine` is only used to reload
         a plain `.keras` artifact for pure inference.
 
-        This runtime owns the whole **execution** concern (previously scattered in `BaseModel`) :
+        This runtime owns the whole **execution** concern :
             - `__call__`            : signature-filtered forward pass
             - `compiled_call`       : graph/XLA-compiled forward pass
             - `compiled_infer`      : graph/XLA-compiled `infer` (generation) pass

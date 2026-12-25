@@ -22,9 +22,9 @@ when the backend is missing.
 """
 
 import numpy as np
-import pandas as pd
 import pytest
 
+pd    = pytest.importorskip('pandas')
 keras = pytest.importorskip('keras')
 
 from utils.keras import TensorSpec

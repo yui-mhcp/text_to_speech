@@ -13,9 +13,11 @@ import logging
 import threading
 import numpy as np
 
-from .. import timer
-from .runtime import Runtime
-from .tensorrt_llm_api_runtime import _get_llm_argnames, _resolve_hf_checkpoint
+from loggers import timer
+from .base import BaseLLMAPIRuntime
+from .checkpoint import resolve_checkpoint
+from .engine_config import get_llm_argnames
+from .inputs import install_project_inputs
 
 logger = logging.getLogger(__name__)
 
@@ -25,7 +27,7 @@ logger = logging.getLogger(__name__)
 _default_max_num_tokens = 16384
 _default_max_batch_size = 64
 
-class TensorRTLLMEncoderRuntime(Runtime):
+class TensorRTLLMEncoderRuntime(BaseLLMAPIRuntime):
     """
         TRT-LLM runtime for **encoder-only** (embedding) models, based on the LLM API
         `encode_only` mode (`LLM(..., encode_only = True)` + `LLM.encode`).
@@ -40,41 +42,40 @@ class TensorRTLLMEncoderRuntime(Runtime):
         L2 normalization for BGE-M3), mirroring what `HFRuntime` does host-side.
 
         Selected automatically by `build_runtime('trt_llm_api', path)` when the checkpoint is an
-        encoder (see `utils.keras.runtimes._build_trt_llm_api_runtime`).
+        encoder (see `is_encoder_checkpoint`).
+
+        The inputs are token ids, which `LLM.encode` uses as they are : the `LLM` is given a
+        `RuntimeTokenizer` (see `inputs`) instead of loading the `transformers` tokenizer
+        of the checkpoint, bound to the model's own `Tokenizer` by `set_tokenizer`.
     """
     def __init__(self, path, ** kwargs):
         super().__init__(path, ** kwargs)
 
-        self._hf_config = None
         # `LLM.encode` reuses the runner's static input / output buffers : two concurrent calls
         # would overwrite each other's inputs (and outputs, see `__call__`)
         self._lock      = threading.Lock()
 
-        self.sos_token  = -1
-        self.eos_token  = -1
-        self.pad_token  = -1
+    @property
+    def _executor(self):
+        """ The in-process `EncoderExecutor` of the engine """
+        return self.engine._encoder_executor
 
     @property
-    def _model_engine(self):
-        """ The `PyTorchModelEngine` of the in-process `EncoderExecutor` """
-        return self.engine._encoder_executor.model_engine
+    def _limits(self):
+        """ The object holding `max_seq_len` / `max_num_tokens` : the executor itself, or its
+            `PyTorchModelEngine` (`tensorrt_llm < 1.4.0rc6`) """
+        return getattr(self._executor, 'model_engine', None) or self._executor
 
     @property
-    def checkpoint(self):
-        return _resolve_hf_checkpoint(getattr(self.engine, '_hf_model_dir', None) or self.path)
-
-    @property
-    def hf_config(self):
-        if self._hf_config is None:
-            import transformers
-
-            self._hf_config = transformers.AutoConfig.from_pretrained(self.checkpoint)
-        return self._hf_config
+    def _model(self):
+        """ The `nn.Module` run by the executor """
+        engine = getattr(self._executor, 'model_engine', None)
+        return engine.model if engine is not None else self._executor._runner._model
 
     @property
     def base_dtype(self):
         """ Precision the model actually runs in (which may differ from the checkpoint's one) """
-        dtype = next(self._model_engine.model.parameters()).dtype
+        dtype = next(self._model.parameters()).dtype
         return str(dtype).rsplit('.', 1)[-1]
 
     @property
@@ -83,27 +84,16 @@ class TensorRTLLMEncoderRuntime(Runtime):
 
     @property
     def max_input_length(self):
-        return self._model_engine.max_seq_len
+        return self._limits.max_seq_len
 
     @property
     def max_num_tokens(self):
-        return self._model_engine.max_num_tokens
+        return self._limits.max_num_tokens
 
     @property
     def max_batch_size(self):
-        return self._model_engine.batch_size
-
-    def set_tokens(self, sos_token = None, eos_token = None, pad_token = None):
-        if sos_token not in (-1, None): self.sos_token = sos_token
-        if eos_token not in (-1, None): self.eos_token = eos_token
-        if pad_token not in (-1, None): self.pad_token = pad_token
-
-    def release(self):
-        engine = super().release()
-        if engine is None: return
-
-        engine.shutdown()
-        logger.info('Engine `{}` has been released'.format(self.path))
+        engine = getattr(self._executor, 'model_engine', None)
+        return engine.batch_size if engine is not None else self._executor.max_batch_size
 
     @timer(name = 'TRT-LLM encoder inference')
     def __call__(self, inputs, ** _):
@@ -203,6 +193,10 @@ class TensorRTLLMEncoderRuntime(Runtime):
                                       variable-length batches
                 - kwargs    : any other `LLM` argument (`max_seq_len`, `attn_backend`, ...), the
                               others are dropped
+
+            The `LLM` loads the `transformers` tokenizer of the checkpoint by default, which
+            `LLM.encode` never uses for token-id inputs : it gets a `RuntimeTokenizer` instead, unless
+            the caller gives its own tokenizer settings (`tokenizer`, `skip_tokenizer_init`, ...).
         """
         from tensorrt_llm import LLM
         from tensorrt_llm.llmapi import EncodeCudaGraphConfig
@@ -215,13 +209,17 @@ class TensorRTLLMEncoderRuntime(Runtime):
 
         # the model-level kwargs `BaseModel` forwards to every runtime (`pretrained`, ...) are
         # expected here : they are dropped silently
-        argnames = _get_llm_argnames()
+        argnames = get_llm_argnames()
         dropped  = [k for k in kwargs if k not in argnames]
         if dropped: logger.debug('Ignored (non-`LLM`) arguments : {}'.format(dropped))
         kwargs   = {k : v for k, v in kwargs.items() if k in argnames}
 
+        path    = resolve_checkpoint(path)
+        # an encoder has no input processor of its own (`default`) : only the tokenizer is replaced
+        install_project_inputs(path, kwargs)
+
         return LLM(
-            model   = _resolve_hf_checkpoint(path),
+            model   = path,
             encode_only = True,
             model_kwargs    = model_kwargs,
             max_num_tokens  = max_num_tokens,
@@ -229,32 +227,3 @@ class TensorRTLLMEncoderRuntime(Runtime):
             cuda_graph_config   = cuda_graph_config,
             ** kwargs
         )
-
-def is_encoder_checkpoint(path):
-    """
-        Whether the checkpoint at `path` (HF repo id or directory) is an encoder-only model for
-        the TRT-LLM pytorch backend, i.e. one served by `LLM.encode` rather than `LLM.generate`
-    """
-    import os
-    import json
-
-    path = str(_resolve_hf_checkpoint(path))
-    config_file = os.path.join(path, 'config.json')
-    if not os.path.exists(config_file):
-        if os.path.isdir(path): return False
-        # a repo id not (fully) cached yet : its config alone is enough to decide
-        try:
-            from huggingface_hub import hf_hub_download
-
-            config_file = hf_hub_download(path, 'config.json')
-        except Exception as e:
-            logger.info('Unable to fetch the config of `{}` : {}'.format(path, e))
-            return False
-
-    with open(config_file, 'r', encoding = 'utf-8') as f:
-        architectures = json.load(f).get('architectures', None)
-    if not architectures: return False
-
-    from tensorrt_llm._torch.model_config import ModelConfig
-
-    return not ModelConfig.is_generation_model(architectures)

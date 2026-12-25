@@ -13,11 +13,11 @@ import os
 import sys
 import shutil
 import logging
-import numpy as np
 
-from .. import Timer, ops, timer
+from loggers import Timer, timer
+from utils.keras import ops
 from .runtime import Runtime
-from .onnx_runtime import ONNXRuntime
+from .onnx_runtime import ONNXRuntime, export_torch
 
 logger = logging.getLogger(__name__)
 
@@ -205,10 +205,8 @@ class TensorRTRuntime(Runtime):
 
     @classmethod
     def from_torch(cls, function, path, ** kwargs):
-        onnx_runtime = ONNXRuntime.from_torch(
-            function, path.replace('.engine', '.onnx'), ** kwargs
-        )
-        return cls.from_onnx(onnx_runtime.path, path, ** kwargs)
+        onnx_path = export_torch(function, path.replace('.engine', '.onnx'), ** kwargs)
+        return cls.from_onnx(onnx_path, path, ** kwargs)
 
     @classmethod
     def from_onnx(cls, function, path, *, workspace = 16, debug = False, ** kwargs):

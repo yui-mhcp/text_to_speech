@@ -19,7 +19,7 @@ import pytest
 from utils.text.lexical import NgramIndex, lexical_search, lexical_scores
 
 _WORDS = [
-    'habite', 'Bruxelles', 'Paris', 'travaille', 'projet', 'Alice', 'Alex', 'directeur',
+    'habite', 'Bruxelles', 'Paris', 'travaille', 'projet', 'Anna', 'Alex', 'directeur',
     'aime', 'thé', 'le', 'la', 'de', 'sœur', 'Rust', 'ownership', 'siège', '42B', 'train'
 ]
 
@@ -27,7 +27,7 @@ def _texts(n, seed = 0):
     rng = random.Random(seed)
     return [' '.join(rng.choices(_WORDS, k = rng.randint(0, 8))) for _ in range(n)]
 
-_QUERIES = ['siège 42B du train', 'Alice habite à Bruxelles', 'SIEGE', 'xyz', '']
+_QUERIES = ['siège 42B du train', 'Anna habite à Bruxelles', 'SIEGE', 'xyz', '']
 
 @pytest.mark.parametrize('query', _QUERIES)
 def test_search_matches_lexical_search(query):

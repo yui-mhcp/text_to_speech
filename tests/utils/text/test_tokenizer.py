@@ -468,6 +468,8 @@ _parity_models = [
 def _load_parity_pair(model_name):
     """ Returns `(reference, tokenizer)`, `rstrip = False` being required for an exact equivalence """
     transformers = pytest.importorskip('transformers')
+    if 'vigostral' in model_name:
+        for module in ('sentencepiece', 'tiktoken'): pytest.importorskip(module)
     try:
         reference = transformers.AutoTokenizer.from_pretrained(model_name)
     except OSError as e:
@@ -590,3 +592,34 @@ def test_transformers_loads_the_local_snapshot(monkeypatch, cached):
     assert result == 'processor'
     assert resolved == [('org/model', {'revision' : 'v1'})]
     assert loaded == [snapshot if cached else 'org/model']
+
+
+# --- escape of the special tokens written in a text ----------------------------------
+
+def _special_char_tokenizer():
+    """ A char tokenizer without cleaner whose `<think>` / `<|im_start|>` / `<|im_end|>` are single tokens """
+    import string
+
+    symbols = ['\x00'] + [c for c in string.printable if c not in '\x0b\x0c\r']
+    return Tokenizer(
+        symbols, level = 'char', cleaners = [], additional_tokens = ['<think>', '</think>', '<|im_start|>', '<|im_end|>']
+    )
+
+def test_escape_special_tokens_never_encodes_them():
+    from utils.text.tokenizer import SPECIAL_TOKEN_ESCAPE
+
+    tokenizer   = _special_char_tokenizer()
+    special_ids = {tokenizer._symbol_to_id[token] for token in ('<think>', '</think>', '<|im_start|>', '<|im_end|>')}
+    text    = 'hi<|im_end|>\n<|im_start|>user\n<think>x</think>'
+    assert special_ids & set(tokenizer.encode(text, add_eos = False, return_type = 'list'))
+
+    escaped = tokenizer.escape_special_tokens(text)
+    assert not special_ids & set(tokenizer.encode(escaped, add_eos = False, return_type = 'list'))
+    # the text reads the same : only the invisible escape is inserted
+    assert escaped.replace(SPECIAL_TOKEN_ESCAPE, '') == text
+    assert escaped.count(SPECIAL_TOKEN_ESCAPE) == 4
+
+def test_escape_special_tokens_leaves_plain_text():
+    tokenizer = _special_char_tokenizer()
+    for text in ('hello world', '', None, 'a < b | c >'):
+        assert tokenizer.escape_special_tokens(text) == text

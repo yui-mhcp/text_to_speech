@@ -10,6 +10,7 @@
 # limitations under the License.
 
 from .async_result import AsyncResult
+from .lru_cache import SizedLRUCache
 from .priority_queue import PriorityQueue, MultiprocessingPriorityQueue, PriorityItem
 from .process import Process, run_in_thread
 from .inflight_batcher import InflightBatcher

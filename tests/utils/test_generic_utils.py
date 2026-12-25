@@ -40,7 +40,6 @@ import datetime
 import inspect
 import multiprocessing
 import numpy as np
-import pandas as pd
 import pytest
 
 from functools import partial
@@ -299,6 +298,7 @@ def test_create_iterable_queue(make_queue):
 
 
 def test_create_iterable_dataframe():
+    pd = pytest.importorskip('pandas')
     df = pd.DataFrame([{'x' : 1}, {'x' : 2}, {'x' : 3}])
     rows = list(create_iterable(df))
     assert [int(row['x']) for row in rows] == [1, 2, 3]

@@ -38,6 +38,7 @@ _STFT_CLASSES = [cls for name, cls in _mel_classes.items() if name != 'MelSTFT']
 
 @pytest.fixture(params = _STFT_CLASSES, ids = lambda cls: cls.__name__)
 def stft_class(request):
+    pytest.importorskip('librosa')  # computes the mel filters
     return request.param
 
 

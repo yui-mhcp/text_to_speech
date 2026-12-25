@@ -13,7 +13,6 @@ import os
 import json
 import math
 import scipy
-import librosa
 import numpy as np
 
 from loggers import timer
@@ -58,6 +57,8 @@ class MelSTFT(object):
         
         self.mel_basis = None
         if self.use_mel_basis:
+            import librosa
+
             mel_basis = librosa.filters.mel(
                 sr      = self.sampling_rate, 
                 n_fft   = self.filter_length, 
@@ -229,6 +230,8 @@ class STFT(object):
             assert(filter_length >= win_length)
             # get window and zero center pad it to filter_length
             fft_window = scipy.signal.get_window(window, win_length, fftbins = periodic)
+            import librosa
+
             fft_window = librosa.util.pad_center(fft_window, size = filter_length)
             fft_window = fft_window
 

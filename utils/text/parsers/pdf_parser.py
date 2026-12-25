@@ -10,6 +10,7 @@
 # limitations under the License.
 
 import os
+import re
 import logging
 import numpy as np
 
@@ -17,6 +18,15 @@ from loggers import Timer, timer
 from .parser import register_parser
 
 logger = logging.getLogger(__name__)
+
+# the hyphen of a word cut at the end of a line (pdfium writes it `\x02`), followed by the rest of the word
+_CUT_WORD_RE    = re.compile(r'\x02\s*(?=\S)')
+
+def join_cut_words(text, *, keep_last = False):
+    """ `text` with its words cut by pdfium joined (`Ta\\x02 ble` -> `Table`) : a cut left at its end is dropped,
+        unless `keep_last` (the next line continues it) """
+    text = _CUT_WORD_RE.sub('', text)
+    return text if keep_last else text.replace('\x02', '')
 
 @register_parser('pdf', kind = 'text')
 def read_pdf_text(filename, *, method = 'pypdfium2', pages = None, sep = '\n\n', ** kwargs):
@@ -38,7 +48,7 @@ def read_pdf_text(filename, *, method = 'pypdfium2', pages = None, sep = '\n\n',
             page = pdf.get_page(page_index)
             texts.append(page.get_textpage().get_text_bounded())
 
-    return sep.join(texts)
+    return join_cut_words(sep.join(texts))
 
 @register_parser('pdf')
 def parse_pdf(filename, *, method = 'pypdfium2', ** kwargs):
@@ -106,7 +116,7 @@ def _parse_pdf_pypdfium2(filename,
                     ]
 
                     if obj.type == pypdfium_c.FPDF_PAGEOBJ_TEXT:
-                        txt = text.get_text_bounded(* box).strip()
+                        txt = join_cut_words(text.get_text_bounded(* box).strip(), keep_last = True)
                         if (not txt) or (len(txt) == 1 and ord(txt) <= 10):
                             continue
 
@@ -264,7 +274,7 @@ def group_blocks_in_lines(blocks, *, factor = 0.6, space_threshold = 0.35, ** _)
             prev_box = box
 
         lines.append({
-            'text'  : text,
+            'text'  : join_cut_words(text, keep_last = True),
             'box'   : compute_union(group_boxes),
             'font_size' : max(b['font_size'] for b in group),
             ** infos
@@ -355,7 +365,10 @@ def group_lines_in_paragraphs(lines, *, indent_threshold = 0.008, y_threshold = 
                 'font_size' : max(l['font_size'] for l in group[last_idx :]),
                 ** infos
             })
-    
+
+    # a word cut at the end of a paragraph (the last line of a column, of a page) : its hyphen dropped
+    for paragraph in paragraphs:
+        if 'text' in paragraph: paragraph['text'] = join_cut_words(paragraph['text'])
     return paragraphs
 
 def compute_union(boxes):

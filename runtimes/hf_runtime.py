@@ -9,11 +9,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import os
+import glob
 import inspect
 
 from functools import cached_property
 
-from .. import ops, timer
+from loggers import timer
+from utils.keras import ops
 from .runtime import Runtime
 
 class HFRuntime(Runtime):
@@ -55,6 +58,29 @@ class HFRuntime(Runtime):
     
     @staticmethod
     def load_engine(path, *, dtype = 'float16', ** _):
+        """
+            Loads the `transformers` model of `path` (HF repo id or checkpoint directory). A repo id
+            already fully cached is loaded from its local snapshot : given the repo id itself,
+            `from_pretrained` checks its files against the hub at every load (a dozen requests for
+            BGE-M3, plus a background safetensors-conversion lookup when the repo only has `.bin`
+            weights), and depends on the hub being reachable
+        """
         from transformers import AutoModel
         
-        return AutoModel.from_pretrained(path, device_map = 'cuda', dtype = dtype)
+        return AutoModel.from_pretrained(_resolve_snapshot(path), device_map = 'cuda', dtype = dtype)
+
+# any one of them : the weights of a `transformers` checkpoint
+_weight_patterns    = ('*.safetensors', '*.bin')
+
+def _resolve_snapshot(path):
+    """ The local snapshot of the repo id `path` when it is fully cached, else `path` unchanged """
+    from utils.generic_utils import resolve_hf_snapshot
+
+    return resolve_hf_snapshot(path, validate = _missing_files)
+
+def _missing_files(directory):
+    """ What the snapshot `directory` lacks to be loaded (`[]` : complete) """
+    missing = [] if os.path.exists(os.path.join(directory, 'config.json')) else ['config.json']
+    if not any(glob.glob(os.path.join(directory, pattern)) for pattern in _weight_patterns):
+        missing.append('the model weights')
+    return missing

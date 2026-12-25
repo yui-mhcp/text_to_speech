@@ -9,13 +9,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import time
 import logging
 import inspect
 
-from functools import cached_property, partial, wraps
+from functools import partial, wraps
 
-from .. import ops, timer
+from loggers import timer
+from utils.keras import ops
+from utils.generic_utils import get_annotations
 from .runtime import Runtime
 
 logger  = logging.getLogger(__name__)
@@ -140,10 +141,7 @@ class SavedModelRuntime(Runtime):
         import keras
         
         if not signatures and not endpoints:
-            if hasattr(inspect, 'get_annotations'):
-                signatures = inspect.get_annotations(function)
-            else:
-                signatures = getattr(function, '__annotations__', {})
+            signatures = get_annotations(function)
 
         assert signatures or endpoints
         

@@ -16,8 +16,32 @@ from abc import ABCMeta, abstractmethod
 
 logger = logging.getLogger(__name__)
 
+class EngineFailure(RuntimeError):
+    """
+        The engine of a runtime is dead : it serves no request until it is loaded again. Unlike
+        the error of a single request, which leaves the engine up, it concerns every caller of
+        the runtime (see `Runtime.on_engine_failure`)
+    """
+
+class ContextLengthError(ValueError):
+    """
+        A request rejected by its runtime because its prompt does not fit in the model (its `max_seq_len`) : the
+        engine stays up, a shorter prompt is served. `n_tokens` / `max_length` : the length of the prompt and the
+        bound, as counted by the engine (`None` when unknown)
+    """
+    def __init__(self, message, *, n_tokens = None, max_length = None):
+        super().__init__(message)
+        self.n_tokens   = n_tokens
+        self.max_length = max_length
+
 class Runtime(metaclass = ABCMeta):
     _engines = {}
+
+    # `callable(runtime, failure)` called once, by the first request that finds the engine dead
+    # (`failure` : the `EngineFailure` this request and the next ones raise). `None` (default) :
+    # the failure is only raised. This is where the owner of the process decides what a dead
+    # engine means for it, e.g. the sub-process of a served model exits to get loaded again
+    on_engine_failure   = None
 
     # Whether the runtime supports training (weights update). Inference-only runtimes
     # (TRT, ONNX, ...) keep it `False`; only `KerasRuntime` overrides it to `True`.
@@ -25,9 +49,8 @@ class Runtime(metaclass = ABCMeta):
     # `keras.Model.trainable`, which means "are the weights frozen".
     supports_training   = False
 
-    # Generation capabilities, so that models test *features* rather than runtime names
-    # (`self.runtime == 'trt_llm'`). Only generation runtimes (`TensorRTLLMRuntime`)
-    # override them to `True` :
+    # Generation capabilities, so that models test *features* rather than runtime names. Only the
+    # generation runtimes (e.g. `TensorRTLLMAPIRuntime`) override them to `True` :
     #   - `supports_streaming`  : `__call__(streaming = True)` returns a stream-like object
     #     (iterable + `abort()` / `is_aborted()`) yielding intermediate outputs
     #   - `supports_guided_decoding`    : the `allowed_tokens` kwarg restricts generation
@@ -43,6 +66,9 @@ class Runtime(metaclass = ABCMeta):
     #   - `supports_thinking_budget`    : the `thinking_budget` / `reasoning_token_ids` kwargs
     #     force the end of the reasoning block once the budget is spent
     #   - `supports_banned_tokens`  : the `banned_tokens` kwarg (token ids) is never generated
+    #   - `supports_repetition_guard`   : the `logits_processors` kwarg accepts a picklable object called
+    #     at each step on the logits of the next token (the LLM API `LogitsProcessor` protocol), such as
+    #     the `RepetitionGuard` of `models.nlu.processors`
     supports_streaming  = False
     supports_guided_decoding    = False
     supports_stop_condition     = False
@@ -50,6 +76,7 @@ class Runtime(metaclass = ABCMeta):
     supports_multimodal_data    = False
     supports_thinking_budget    = False
     supports_banned_tokens      = False
+    supports_repetition_guard   = False
 
     @property
     def base_dtype(self):
@@ -101,6 +128,15 @@ class Runtime(metaclass = ABCMeta):
             if cached is engine: self._engines.pop(key, None)
 
         return engine
+
+    def _notify_engine_failure(self, failure):
+        """ Logs the `EngineFailure` of the engine and calls `on_engine_failure`, whose own errors are only logged """
+        logger.error('{} : it has to be loaded again'.format(failure))
+        if self.on_engine_failure is None: return
+        try:
+            self.on_engine_failure(self, failure)
+        except Exception as e:
+            logger.error('`on_engine_failure` failed : {}'.format(e))
 
     @property
     def compiled_call(self):

@@ -29,10 +29,11 @@ Streaming / video helpers (`stream_camera`, `frame_generator`, `build_gif`,
 
 import os
 
+import PIL.Image
 import numpy as np
 import pytest
 
-from utils.image import load_image, save_image, get_image_size, convert_to_uint8
+from utils.image import image_io, load_image, save_image, get_image_size, convert_to_uint8
 
 
 # --- `get_image_size` --------------------------------------------------------------
@@ -69,6 +70,19 @@ def test_load_image_array(lena, asserts):
 def test_load_image_array_identity(lena):
     """ A raw array, with no transformation requested, is returned untouched. """
     assert load_image(lena, to_tensor = False) is lena
+
+
+@pytest.mark.parametrize('channels, mode', [(3, 'RGB'), (3, 'RGBA'), (3, 'L'), (1, 'RGB'), (1, 'L')])
+def test_load_image_filename_without_tensorflow(tmp_path, monkeypatch, channels, mode):
+    """ Without `tensorflow`, a file is loaded with `PIL`, with the expected number of channels. """
+    monkeypatch.setattr(image_io.ops, 'is_tensorflow_available', lambda: False)
+
+    path = os.path.join(str(tmp_path), 'image.png')
+    PIL.Image.new(mode, (6, 4)).save(path)
+
+    image = load_image(path, channels = channels)
+    assert isinstance(image, np.ndarray)
+    assert image.dtype == np.uint8 and image.shape == (4, 6, channels)
 
 
 # --- `load_image` : dict inputs ----------------------------------------------------

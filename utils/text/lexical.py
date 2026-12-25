@@ -76,7 +76,7 @@ class NgramIndex:
 
         ```python
         index = NgramIndex()
-        index.add(['Alice habite à Bruxelles', 'Le siège 42B du train'])
+        index.add(['Anna habite à Bruxelles', 'Le siège 42B du train'])
         index.search('siege 42b', k = 1)   # [(1, 0.4...)]
         ```
     """

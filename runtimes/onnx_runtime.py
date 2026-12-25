@@ -9,13 +9,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import time
 import logging
-import inspect
 
-from functools import cached_property, partial, wraps
-
-from .. import ops, timer
+from loggers import timer
+from utils.keras import ops
+from utils.generic_utils import get_annotations
 from .runtime import Runtime
 from .saved_model_runtime import _redirection_wrapper, _get_tf_spec
 
@@ -66,10 +64,7 @@ class ONNXRuntime(Runtime):
         import tensorflow as tf
         
         if not signature:
-            if hasattr(inspect, 'get_annotations'):
-                signature = inspect.get_annotations(function)
-            else:
-                signature = getattr(function, '__annotations__', {})
+            signature = get_annotations(function)
         
         names, spec = list(zip(* signature.items()))
         tf2onnx.convert.from_function(
@@ -81,33 +76,48 @@ class ONNXRuntime(Runtime):
         return cls(path)
 
     @classmethod
-    def from_torch(self, function, path, *, signature = None, opset = 18, ** kwargs):
-        import torch
-        
-        if not signature:
-            if hasattr(inspect, 'get_annotations'):
-                signature = inspect.get_annotations(function)
-            else:
-                signature = getattr(function, '__annotations__', {})
+    def from_torch(cls, function, path, ** kwargs):
+        return cls(export_torch(function, path, ** kwargs))
 
-        tensors = {
-            k : _tensor_from_spec(v) for k, v in signature.items()
-        }
-        names, inputs = list(zip(* tensors.items()))
-        
-        return torch.onnx.export(
-            torch.jit.script(_redirection_wrapper(function, names)),
-            inputs,
-            path,
-            input_names = names,
-            output_names    = ["output"],
-            opset_version   = opset_version,
-            do_constant_folding = True
-        )
+def export_torch(function, path, *, signature = None, opset = 18, ** _):
+    """
+        Exports a torch `function` (or `nn.Module`) to the ONNX file `path`, and returns this path.
 
+        `signature` : the `{name : TensorSpec}` of its inputs (its annotations by default), a `None` dimension being
+        dynamic
+    """
+    import torch
+
+    if not signature: signature = get_annotations(function)
+    names = tuple(signature)
+
+    class ExportedFunction(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.function = function
+
+        def forward(self, * args):
+            return self.function(** dict(zip(names, args)))
+
+    torch.onnx.export(
+        ExportedFunction(),
+        tuple(_tensor_from_spec(spec) for spec in signature.values()),
+        path,
+        input_names     = names,
+        output_names    = ['output'],
+        opset_version   = opset,
+        # a single entry : the `* args` of `forward`
+        dynamic_shapes  = (tuple(
+            {i : torch.export.Dim.DYNAMIC for i, dim in enumerate(spec.shape) if dim is None}
+            for spec in signature.values()
+        ), )
+    )
+    return path
 
 def _tensor_from_spec(spec):
     import torch
     
     assert spec.shape is not None, 'The shape must be defined !'
-    return torch.empty(spec.shape, dtype = getattr(torch, spec.dtype or 'float32'))
+    # not 1 for a dynamic dimension : the exporter would consider it as static
+    shape = tuple(2 if dim is None else dim for dim in spec.shape)
+    return torch.zeros(shape, dtype = getattr(torch, spec.dtype or 'float32'))

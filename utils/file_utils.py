@@ -83,6 +83,17 @@ def expand_path(path, recursive = True, unix = True):
     
     return files
 
+def resolve_near(path, filename):
+    """
+        Resolves `path` (or a list of paths) given by the file `filename` (e.g. a configuration) : a relative path to an
+        existing file next to `filename` is read there, any other one is returned as is (relative to the working
+        directory)
+    """
+    if isinstance(path, (list, tuple)): return [resolve_near(p, filename) for p in path]
+
+    near = os.path.join(os.path.dirname(filename), path)
+    return near if os.path.exists(near) else path
+
 def contains_index_format(path):
     """ Returns whether `path` has a `{}`, `{i}` or `{i:..d}` format """
     return path.count('{}') == 1 or _index_file_format_re.search(path) is not None
@@ -112,6 +123,13 @@ def hash_file(filename, block_size = 2 ** 20):
             block = file.read(block_size)
     
     return hash_code.hexdigest()
+
+def hash_text(text):
+    """ Stable short digest of a text (`None` : `None`) : its sha1 """
+    import hashlib
+
+    if text is None: return None
+    return hashlib.sha1(text.encode('utf-8')).hexdigest()
 
 def remove_path_prefix(path, prefix):
     if prefix is True:
@@ -158,7 +176,7 @@ def download_file(url,
             - filename  : the output file (None if `urllib` is not installed)
     """
     try:
-        import urllib
+        import urllib.request
     except ImportError as e:
         logger.error('Please install `urllib` to download files !')
         return None
@@ -178,7 +196,9 @@ def download_file(url,
             logger.warning('{} exists but has an invalid SHA256 : re-loading it'.format(filename))
         os.remove(filename)
 
-    with urllib.request.urlopen(url) as source, open(filename, 'wb') as output_file:
+    # some servers refuse the default `User-Agent` of `urllib` (`403 : Forbidden`)
+    request = urllib.request.Request(url, headers = {'User-Agent' : 'Mozilla/5.0'})
+    with urllib.request.urlopen(request) as source, open(filename, 'wb') as output_file:
         with tqdm(total = int(source.info().get("Content-Length")), unit = 'iB', unit_scale = True, unit_divisor = 1024) as loop:
             while True:
                 buffer = source.read(buffer_size)
@@ -357,18 +377,24 @@ def dump_data(filename, data, overwrite = True, ** kwargs):
     return filename
 
 @dump_data.dispatch
-def dump_json(filename, data, *, safe = False, ensure_ascii = False, ** kwargs):
-    """ Safely save data to a json file """
+def dump_json(filename, data, *, safe = False, ensure_ascii = False, atomic = False, ** kwargs):
+    """
+        Saves `data` to a json file. `atomic` : written to `{filename}.tmp` then moved onto `filename` (a crash never
+        leaves a partial file)
+    """
+    target = filename + '.tmp' if atomic else filename
     if _use_msgspec:
         data = msgspec.json.encode(data, enc_hook = to_json)
-        with open(filename, 'wb') as f:
+        with open(target, 'wb') as f:
             f.write(data)
     else:
         if not safe: data = to_json(data)
 
         data = json.dumps(data, ensure_ascii = ensure_ascii, ** kwargs)
-        with open(filename, 'w', encoding = 'utf-8') as file:
+        with open(target, 'w', encoding = 'utf-8') as file:
             file.write(data)
+
+    if atomic: os.replace(target, filename)
 
 @dump_data.dispatch
 def dump_jsonl(filename, data, *, mode = 'w', ensure_ascii = False, ** kwargs):

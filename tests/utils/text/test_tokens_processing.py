@@ -97,6 +97,7 @@ def test_filter_texts_required_idx(asserts, filter_data):
 
 # --- logits masking ----------------------------------------------------------------
 
+@pytest.mark.keras
 @pytest.mark.parametrize('index', [0, 5, 10, 15, 20])
 def test_mask_slice_tokens(asserts, index):
     rng    = np.random.default_rng(0)
@@ -110,6 +111,7 @@ def test_mask_slice_tokens(asserts, index):
     expected[:, : index] = - np.inf
     asserts.assert_equal(expected, mask_slice_tokens(logits, index, remove_after = False))
 
+@pytest.mark.keras
 @pytest.mark.parametrize('index', [0, 5, 10, 15, 20])
 def test_mask_batch_tokens(asserts, index):
     rng    = np.random.default_rng(1)

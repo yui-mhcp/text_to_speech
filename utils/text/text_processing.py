@@ -299,15 +299,15 @@ def split_and_join(text, pattern, * args):
         re.escape(p) if '\\' not in p else p for p in pattern
     ])), text)
 
-# the French words elided before a vowel or a mute h (« d'Alice », « qu'Alice »), and the letters that elide
-# them (`y` is a consonant in a name : « de Yasmine »)
+# the French words elided before a vowel or a mute h (« d'Anna », « qu'Anna »), and the letters that elide
+# them (`y` is a consonant in a name : « de Yubaba »)
 _ELISIONS   = {'de' : "d'", 'que' : "qu'"}
 _ELIDING    = frozenset('aeiouhàâäéèêëîïôöùûüœæ')
 
 def elide(name, word = 'de'):
     """
-        `word` followed by `name`, elided in French before a vowel or a mute h : `elide('Alice')` ->
-        "d'Alice", `elide('Yasmine')` -> "de Yasmine", `elide('Alice', 'que')` -> "qu'Alice". Also the `elide` filter
+        `word` followed by `name`, elided in French before a vowel or a mute h : `elide('Anna')` ->
+        "d'Anna", `elide('Yubaba')` -> "de Yubaba", `elide('Anna', 'que')` -> "qu'Anna". Also the `elide` filter
         of the jinja templates (`{{ agent | elide }}`, `{{ agent | elide('que') }}`)
     """
     if name and word in _ELISIONS and name[0].lower() in _ELIDING: return _ELISIONS[word] + name

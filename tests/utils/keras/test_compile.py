@@ -32,9 +32,10 @@ import time
 import inspect
 import threading
 
-import keras
 import numpy as np
 import pytest
+
+keras = pytest.importorskip('keras')
 
 from utils.keras import (
     TensorSpec, ops, graph_compile, execute_eagerly, compile_function, replace_kwargs

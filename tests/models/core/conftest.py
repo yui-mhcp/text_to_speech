@@ -20,7 +20,7 @@ import pytest
 
 from models.core.base_model import ModelInstances
 from models.core.utils.saving import set_saving_dir
-from utils.keras.runtimes import _runtimes
+from runtimes import _runtimes
 
 from tests.models.core._helpers import FakeRuntime
 

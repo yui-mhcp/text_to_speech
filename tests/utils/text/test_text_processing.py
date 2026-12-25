@@ -161,9 +161,9 @@ def test_format_text_jinja(asserts):
     asserts.assert_equal('World', format_text('{{ name }}', name = 'World'))
 
 @pytest.mark.parametrize('name,word,expected', [
-    ('Alice', 'de', "d'Alice"), ('Yasmine', 'de', 'de Yasmine'), ('Max', 'de', 'de Max'),
-    ('Émilie', 'de', "d'Émilie"), ('Hugo', 'de', "d'Hugo"), ('Alice', 'que', "qu'Alice"), ('Yasmine', 'que', 'que Yasmine'),
-    ('Alice', 'à', 'à Alice')
+    ('Anna', 'de', "d'Anna"), ('Yubaba', 'de', 'de Yubaba'), ('Max', 'de', 'de Max'),
+    ('Émilie', 'de', "d'Émilie"), ('Hugo', 'de', "d'Hugo"), ('Anna', 'que', "qu'Anna"), ('Yubaba', 'que', 'que Yubaba'),
+    ('Anna', 'à', 'à Anna')
 ])
 def test_elide(asserts, name, word, expected):
     asserts.assert_equal(expected, elide(name, word))
@@ -171,5 +171,5 @@ def test_elide(asserts, name, word, expected):
 def test_format_text_elide_filter(asserts):
     pytest.importorskip('jinja2')
     asserts.assert_equal(
-        "l'identité d'Alice, afin qu'Alice", format_text("l'identité {{ a | elide }}, afin {{ a | elide('que') }}", a = 'Alice')
+        "l'identité d'Anna, afin qu'Anna", format_text("l'identité {{ a | elide }}, afin {{ a | elide('que') }}", a = 'Anna')
     )

@@ -34,7 +34,7 @@ Two doubles make that possible :
 """
 
 from utils.keras import TensorSpec
-from utils.keras.runtimes import Runtime
+from runtimes import Runtime
 
 from models.core import BaseModel
 

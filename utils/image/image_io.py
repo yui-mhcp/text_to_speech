@@ -10,7 +10,6 @@
 # limitations under the License.
 
 import os
-import PIL
 import sys
 import glob
 import math
@@ -21,6 +20,7 @@ import logging
 import warnings
 import collections
 import numpy as np
+import PIL.Image
 
 from functools import partial
 
@@ -97,7 +97,7 @@ def load_image(filename,
         Return :
             - image : 3-D `Tensor` if `to_tensor == True`, `np.ndarray | Tensor` otherwise
         
-        Note : if a filename is given, it loads the image with `tf.image.decode_image` (if tensorflow backend) or `PIL.Image.load` otherwise
+        Note : if a filename is given, it loads the image with `tf.image.decode_image` (if `tensorflow` is available and is the backend) or `PIL.Image.open` otherwise
     """
     assert channels in (1, 3)
     # Get filename / image from dict (if dict)
@@ -108,7 +108,7 @@ def load_image(filename,
     # Note : inferring the output type then use `tf.cast` is faster than `tf.convert_to_tensor` and allows some type checking
     _is_tensor = False
     if ops.is_string(filename):
-        if ops.is_tensorflow_backend() or ops.is_tensorflow_graph():
+        if ops.is_tensorflow_available() and (ops.is_tensorflow_backend() or ops.is_tensorflow_graph()):
             import tensorflow as tf
             
             _is_tensor = True
@@ -116,7 +116,9 @@ def load_image(filename,
             image = tf.io.read_file(filename)
             image = tf.image.decode_image(image, channels = channels, expand_animations = False)
         else:
-            image = np.array(PIL.Image.open(filename))
+            with PIL.Image.open(filename) as img:
+                image = np.array(img.convert('RGB' if channels == 3 else 'L'))
+            if image.ndim == 2: image = image[:, :, None]
     else:
         image = filename
         if len(image.shape) == 2: image = image[:, :, None]

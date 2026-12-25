@@ -15,7 +15,6 @@ import queue
 import scipy
 import atexit
 import logging
-import librosa
 import threading
 import collections
 import numpy as np
@@ -290,6 +289,8 @@ def read_pydub(filename, ** kwargs):
 @read_audio.dispatch(_librosa_ext)
 def read_librosa(filename, ** kwargs):
     """ Reads an audio with the `librosa.load` function """
+    import librosa
+
     audio, rate = librosa.load(filename, sr = None)
     return rate, audio
 

@@ -18,23 +18,25 @@ booleans / strings use plain ``assert``. Files are written to the ``tmp_path``
 fixture so the test-data directory is never polluted.
 """
 
+import io
 import os
 import glob
 import pytest
 import hashlib
+import urllib.request
 import numpy as np
-import pandas as pd
 
 from tests import data_dir
 from utils.file_utils import (
-    is_path, path_to_unix, expand_path, hash_file,
+    download_file,
+    is_path, path_to_unix, expand_path, hash_file, resolve_near,
     contains_index_format, get_path_index, format_path_index,
     sort_files, remove_path_prefix, load_data, dump_data,
 )
 
 # data shared between the load fixtures and the round-trip cases
 _JSON_DATA  = {"a" : 1, "b" : 2, "c" : True, "d" : "Hello World !", "e" : {"aa" : 1.}, "f" : [1, 2., "3"]}
-_DF_DATA    = pd.DataFrame([{'a' : 1, 'b' : 2}, {'a' : 2, 'b' : 3}])
+_DF_DATA    = [{'a' : 1, 'b' : 2}, {'a' : 2, 'b' : 3}]
 
 
 # --- path predicates / helpers -----------------------------------------------------
@@ -143,6 +145,7 @@ def test_remove_path_prefix_dict():
 
 
 def test_remove_path_prefix_dataframe(asserts):
+    pd = pytest.importorskip('pandas')
     df = pd.DataFrame({'filename' : ['/d/a.wav', '/d/b.wav'], 'label' : [0, 1]})
     # the DataFrame branch mutates in place and returns the same (now stripped) df
     result = remove_path_prefix(df, '/d/')
@@ -196,8 +199,6 @@ def test_expand_path():
     pytest.param('py', None, id = 'py'),
     pytest.param('json', _JSON_DATA, id = 'json'),
     pytest.param('npy', np.arange(5, dtype = 'int32'), id = 'npy'),
-    pytest.param('csv', _DF_DATA, id = 'csv'),
-    pytest.param('tsv', _DF_DATA, id = 'tsv'),
 ])
 def test_load(ext, target, asserts):
     path = os.path.join(data_dir, 'files', 'test.' + ext)
@@ -206,6 +207,12 @@ def test_load(ext, target, asserts):
             target = file.read()
 
     asserts.assert_equal(target, load_data(path))
+
+
+@pytest.mark.parametrize('ext', ['csv', 'tsv'])
+def test_load_dataframe(ext, asserts):
+    pd = pytest.importorskip('pandas')
+    asserts.assert_equal(pd.DataFrame(_DF_DATA), load_data(os.path.join(data_dir, 'files', 'test.' + ext)))
 
 
 # --- dump_data / load_data round-trips ---------------------------------------------
@@ -217,9 +224,6 @@ def test_load(ext, target, asserts):
     pytest.param('npy', np.arange(5, dtype = 'int32'), {}, id = 'npy'),
     pytest.param('npz', {'a' : np.arange(3, dtype = 'int32'), 'b' : np.ones((2, 2), dtype = 'float32')}, {}, id = 'npz'),
     pytest.param('pkl', {'x' : [1, 2, 3], 'y' : 'hello', 'z' : (1, 2)}, {}, id = 'pkl'),
-    pytest.param('csv', _DF_DATA, {}, id = 'csv'),
-    pytest.param('tsv', _DF_DATA, {}, id = 'tsv'),
-    pytest.param('pdpkl', _DF_DATA, {}, id = 'pdpkl'),
 ])
 def test_dump_roundtrip(ext, data, kwargs, tmp_path, asserts):
     path = os.path.join(str(tmp_path), 'test.' + ext)
@@ -227,6 +231,16 @@ def test_dump_roundtrip(ext, data, kwargs, tmp_path, asserts):
     dump_data(path, data, ** kwargs)
     assert os.path.exists(path)
     asserts.assert_equal(data, load_data(path))
+
+
+@pytest.mark.parametrize('ext', ['csv', 'tsv', 'pdpkl'])
+def test_dump_roundtrip_dataframe(ext, tmp_path, asserts):
+    pd = pytest.importorskip('pandas')
+    df = pd.DataFrame(_DF_DATA)
+    path = os.path.join(str(tmp_path), 'test.' + ext)
+
+    dump_data(path, df)
+    asserts.assert_equal(df, load_data(path))
 
 
 def test_dump_roundtrip_h5(tmp_path, asserts):
@@ -240,11 +254,13 @@ def test_dump_roundtrip_h5(tmp_path, asserts):
 
 def test_dump_roundtrip_xlsx(tmp_path, asserts):
     pytest.importorskip('openpyxl')
+    pd = pytest.importorskip('pandas')
+    df = pd.DataFrame(_DF_DATA)
     path = os.path.join(str(tmp_path), 'test.xlsx')
 
     # `index = False` so no spurious 'Unnamed: 0' column comes back on read
-    dump_data(path, _DF_DATA, index = False)
-    asserts.assert_equal(_DF_DATA, load_data(path))
+    dump_data(path, df, index = False)
+    asserts.assert_equal(df, load_data(path))
 
 
 # --- jsonl-specific behaviour (append + corrupt-line resilience) -------------------
@@ -264,6 +280,16 @@ def test_dump_jsonl_append(tmp_path, asserts):
     dump_data(path, [{'b' : 2}, {'c' : 3}], mode = 'a')
 
     asserts.assert_equal([{'a' : 1}, {'b' : 2}, {'c' : 3}], load_data(path))
+
+
+def test_dump_json_atomic(tmp_path, asserts):
+    path = os.path.join(str(tmp_path), 'sub', 'test.json')
+
+    dump_data(path, {'a' : 1}, atomic = True)
+    dump_data(path, {'b' : 2}, atomic = True)
+
+    asserts.assert_equal({'b' : 2}, load_data(path))
+    asserts.assert_equal(['test.json'], os.listdir(os.path.dirname(path)))
 
 
 def test_dump_jsonl_overwrite(tmp_path, asserts):
@@ -292,3 +318,42 @@ def test_load_yaml(tmp_path, asserts):
         f.write('a: 1\nb:\n  - 1\n  - 2\n  - 3\nc: hello\n')
 
     asserts.assert_equal({'a' : 1, 'b' : [1, 2, 3], 'c' : 'hello'}, load_data(path))
+
+
+def test_resolve_near(tmp_path):
+    """ A file next to the config is read there, any other path is kept as given """
+    (tmp_path / 'persona.yaml').write_text('{}')
+    config = str(tmp_path / 'config.yaml')
+
+    assert resolve_near('persona.yaml', config) == str(tmp_path / 'persona.yaml')
+    assert resolve_near(['persona.yaml', 'other/persona.yaml'], config) == [str(tmp_path / 'persona.yaml'), 'other/persona.yaml']
+    assert resolve_near('/abs/persona.yaml', config) == '/abs/persona.yaml'
+
+
+# --- download_file (never the network : `urlopen` is replaced) ---------------------
+
+def test_download_file_gives_a_user_agent(tmp_path, monkeypatch):
+    """ Some servers refuse the default `User-Agent` of `urllib` """
+    content  = b'Hello World !'
+    requests = []
+
+    class Response(io.BytesIO):
+        def info(self): return {'Content-Length' : str(len(content))}
+
+    def urlopen(request):
+        requests.append(request)
+        return Response(content)
+
+    monkeypatch.setattr(urllib.request, 'urlopen', urlopen)
+
+    path = download_file('https://example.com/file.bin', directory = str(tmp_path))
+    assert path == os.path.join(str(tmp_path), 'file.bin')
+    with open(path, 'rb') as file: assert file.read() == content
+
+    request, = requests
+    assert request.full_url == 'https://example.com/file.bin'
+    assert 'urllib' not in request.get_header('User-agent').lower()
+
+    # a file already there is not downloaded again
+    assert download_file('https://example.com/file.bin', directory = str(tmp_path)) == path
+    assert len(requests) == 1

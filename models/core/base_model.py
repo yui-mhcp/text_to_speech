@@ -15,7 +15,8 @@ import logging
 from loggers import Timer, timer
 from utils import Stream, copy_methods, copy_properties, is_dataframe, load_json, map_structure
 from utils.callbacks import apply_callbacks
-from utils.keras import Runtime, TensorSpec, build_runtime
+from utils.keras import TensorSpec
+from runtimes import Runtime, build_runtime
 from custom_train_objects import CheckpointManager, History
 
 from .mixins import ModelCheckpointMixin, TrainableModelMixin, ModelProcessingMixin
@@ -458,6 +459,7 @@ class BaseModel(ModelCheckpointMixin, TrainableModelMixin, ModelProcessingMixin,
                 inputs,
                 *,
 
+                fn  = None,
                 predicted = None,
                 callbacks = None,
 
@@ -467,10 +469,12 @@ class BaseModel(ModelCheckpointMixin, TrainableModelMixin, ModelProcessingMixin,
                 ** kwargs
                ):
         """
-            Runs `self.infer` on each item of `inputs` (any type supported by `Stream` : `list`,
-            generator, `Queue`, ... ; `max_workers` in `kwargs` enables multi-threaded inference).
-            The inference callbacks are initialized **once** (via `get_inference_callbacks`), then
-            forwarded to every `infer` call, which applies them (see the `infer` contract)
+            Runs `fn` (default : `self.infer`) on each item of `inputs` (any type supported by
+            `Stream` : `list`, generator, `Queue`, ... ; `max_workers` in `kwargs` enables
+            multi-threaded inference). The inference callbacks are initialized **once** (via
+            `get_inference_callbacks`), then forwarded to every `infer` call, which applies them
+            (see the `infer` contract). A model serving other requests than `infer` (e.g. a
+            long-lived sub-process, see `BaseLLM.stream`) gives its own dispatching `fn`
         """
         inputs = self._normalize_prediction_inputs(inputs)
 
@@ -490,7 +494,7 @@ class BaseModel(ModelCheckpointMixin, TrainableModelMixin, ModelProcessingMixin,
         # `infer` applies the callbacks and resolves `return_output` itself (see
         # `_finalize_predictions`), so its output is directly the expected result
         results = []
-        for _, output in Stream(self.infer, inputs, ** kwargs).items():
+        for _, output in Stream(fn or self.infer, inputs, ** kwargs).items():
             if return_results:
                 results.append(output)
 

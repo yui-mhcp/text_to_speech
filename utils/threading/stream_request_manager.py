@@ -21,6 +21,10 @@ from .process import run_in_thread
 
 logger = logging.getLogger(__name__)
 
+def _is_finished(item):
+    """ Whether `item` is the 'finished' status, the last message of a request """
+    return item.get('type') == 'status' and item.get('content') == 'finished'
+
 def StreamRequestManager():
     """
         This function returns a parent and a child streaming manager, to control streaming generation between processes.
@@ -28,6 +32,8 @@ def StreamRequestManager():
         In the normal use case, it can simply act like a `Queue` by forwarding results from the child to the parent process, while handling multiple streams in parallel, and correctly mapping each result (from child process) to the expected stream (in the parent process).
         
         In a more complex usage, the parent process can send messages to the child process, and vice-versa, to control the stream (e.g., stop / finalize it).
+
+        The items of a request are `{id, type, content}` : `output` (a step of the generation, then `END_OF_REQUEST`), `status` (`finished`), and `event` (what the request is doing, out of its outputs : `ChildRequestManager.notify`).
     """
     parent_pipe, child_pipe = Pipe()
     return ParentRequestManager(parent_pipe), ChildRequestManager(child_pipe)
@@ -98,10 +104,13 @@ class ParentRequestManager(RequestManager):
         """ Put `item` to the buffer of request `request_id` """
         request = self._requests.get(request_id, None)
         if request is None:
-            if request_id in self._aborted:
-                # late items from the child (already in the pipe when the abort was sent)
+            if request_id in self._aborted or _is_finished(item):
+                # late items : from an aborted request (already in the pipe when the abort was
+                # sent), or the 'finished' status that follows `END_OF_REQUEST` when the consumer
+                # stopped at the latter (the entry is dropped by `handle_item`) before the
+                # messages handler put the status
                 if logger.isEnabledFor(logging.DEBUG):
-                    logger.debug('Skip late message for aborted request {}'.format(request_id))
+                    logger.debug('Skip late message for ended request {}'.format(request_id))
             else:
                 logger.error('Request {} is not running, but got message {}.'.format(
                     request_id, item
@@ -166,8 +175,7 @@ class ParentRequestManager(RequestManager):
         # `END_OF_REQUEST` (`inspect._empty`) and the 'finished' status both mark the end of
         # the request : consumers may stop reading at either one, so the entry is dropped on
         # the first of the two that gets consumed
-        if (item['type'] == 'status' and item['content'] == 'finished') or (
-            item['type'] == 'output' and item['content'] is inspect._empty):
+        if _is_finished(item) or (item['type'] == 'output' and item['content'] is inspect._empty):
             self._requests.pop(request_id, None)
 
         return item
@@ -245,6 +253,13 @@ class ChildRequestManager(RequestManager):
 
         return self.is_active(item['id'])
 
+    def notify(self, event, request_id = None):
+        """ Send an `event` of the request to the parent process (an item of type 'event', out of its outputs) :
+            `False` when the request is stopped (the event is dropped) """
+        if self.is_stopped(request_id): return False
+        self.send({'id' : request_id, 'type' : 'event', 'content' : event})
+        return True
+
     def is_active(self, request_id):
         return not self.is_stopped(request_id)
 
@@ -268,9 +283,8 @@ class ChildRequestManager(RequestManager):
             )
     
     def finalize(self, request_id):
-        self(inspect._empty, request_id = request_id)
-        self({'id' : request_id, 'type' : 'status', 'content' : 'finished'})
-        self.pop(request_id)
+        self._send_end(request_id)
+        self._pop(request_id)
 
     def wait_finalize(self, request_id):
         """ Wait until the request is stopped or finalized, and return `True` if the request was finalized, and `False` if it was stopped """
@@ -278,6 +292,21 @@ class ChildRequestManager(RequestManager):
         return not self.is_stopped(request_id)
     
     def pop(self, request_id):
+        """
+            The request ended without completing (see `RequestController.abort`) : aborted by the
+            parent, or failed in this process (e.g. an error of the runtime). In the latter case
+            the parent is still waiting for it, and is told the request is over — otherwise its
+            consumer would wait forever. Returns whether the request was not stopped by the parent
+        """
+        if not self.is_stopped(request_id): self._send_end(request_id)
+        return self._pop(request_id)
+
+    def _send_end(self, request_id):
+        """ The end of the request : `END_OF_REQUEST` (`inspect._empty`), then the 'finished' status """
+        self(inspect._empty, request_id = request_id)
+        self({'id' : request_id, 'type' : 'status', 'content' : 'finished'})
+
+    def _pop(self, request_id):
         with self.mutex:
             self._requests.pop(request_id)
             return request_id not in self._stopped

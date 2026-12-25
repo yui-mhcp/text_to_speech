@@ -36,6 +36,7 @@ def test_load_audio_resample_reproducible(audio_path, asserts):
     asserts.assert_reproducible(load_audio(audio_path, rate = 22050), 'audio_resample.npy')
 
 def test_load_audio_reduce_noise_reproducible(audio_path, asserts):
+    pytest.importorskip('librosa')
     asserts.assert_reproducible(
         load_audio(audio_path, rate = None, reduce_noise = True), 'audio_reduce_noise.npy'
     )

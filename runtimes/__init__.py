@@ -9,17 +9,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import os
-import json
-
-from .runtime import Runtime
+from .runtime import Runtime, EngineFailure, ContextLengthError
 from .hf_runtime import HFRuntime
 from .keras_runtime import KerasRuntime
 from .onnx_runtime import ONNXRuntime
 from .tensorrt_runtime import TensorRTRuntime
 from .saved_model_runtime import SavedModelRuntime
-from .tensorrt_llm_runtime import TensorRTLLMRuntime
-from .tensorrt_llm_bert_runtime import TensorRTLLMBertRuntime
 
 def build_runtime(runtime, path = None, * args, ** kwargs):
     if runtime not in _runtimes:
@@ -27,31 +22,21 @@ def build_runtime(runtime, path = None, * args, ** kwargs):
             tuple(_runtimes.keys()), runtime
         ))
 
-    if runtime == 'trt_llm' and path and os.path.exists(os.path.join(path, 'config.json')):
-        with open(os.path.join(path, 'config.json'), 'r') as f:
-            config = json.load(f)
-
-        # `pretrained_config` only exists in a compiled TRT-LLM engine config : an HF checkpoint
-        # `config.json` (what `trt_llm_api` consumes) has none, hence the defensive lookups
-        architecture = config.get('pretrained_config', {}).get('architecture', '')
-        if 'bert' in architecture.lower():
-            return TensorRTLLMBertRuntime(path, * args, ** kwargs)
-
     return _runtimes[runtime](path, * args, ** kwargs)
 
 def _build_trt_llm_api_runtime(path = None, * args, encode_only = None, ** kwargs):
     """
-        Lazy factory for the LLM API runtimes : importing their module pins the Open MPI TCP
-        interfaces (which has to happen before `tensorrt_llm` / `mpi4py` are imported), a side
-        effect the other runtimes should not pay for.
+        Lazy factory for the LLM API runtimes : importing their modules sets environment variables
+        (see `trt_llm.environment`) the other runtimes should not get.
 
         An encoder-only checkpoint (embedding model) is served by `TensorRTLLMEncoderRuntime`
         (`LLM(encode_only = True)`), anything else by `TensorRTLLMAPIRuntime` (generation).
         `encode_only` forces the choice ; by default it is inferred from the already instantiated
         `engine`, else from the checkpoint architecture.
     """
-    from .tensorrt_llm_api_runtime import TensorRTLLMAPIRuntime
-    from .tensorrt_llm_encoder_runtime import TensorRTLLMEncoderRuntime, is_encoder_checkpoint
+    from .trt_llm.api_runtime import TensorRTLLMAPIRuntime
+    from .trt_llm.checkpoint import is_encoder_checkpoint
+    from .trt_llm.encoder_runtime import TensorRTLLMEncoderRuntime
 
     if encode_only is None:
         engine = kwargs.get('engine', None)
@@ -64,15 +49,23 @@ def _build_trt_llm_api_runtime(path = None, * args, encode_only = None, ** kwarg
         return TensorRTLLMEncoderRuntime(path, * args, ** kwargs)
     return TensorRTLLMAPIRuntime(path, * args, ** kwargs)
 
+def _build_llama_cpp_runtime(path = None, * args, encode_only = False, ** kwargs):
+    """ The llama.cpp runtime of a language model, or of an embedding model (`encode_only`) """
+    if encode_only:
+        from .llama_cpp.embedding_runtime import LlamaCppEmbeddingRuntime
+        return LlamaCppEmbeddingRuntime(path, * args, ** kwargs)
+
+    from .llama_cpp.runtime import LlamaCppRuntime
+    return LlamaCppRuntime(path, * args, ** kwargs)
 
 _runtimes    = {
     'hf'    : HFRuntime,
     'keras' : KerasRuntime,
     'onnx'  : ONNXRuntime,
     'trt'   : TensorRTRuntime,
-    'trt_llm'   : TensorRTLLMRuntime,
-    # TRT-LLM through the new `LLM API` (pytorch backend) ; `trt_llm` is the legacy
-    # `ModelRunnerCpp` path, removed from `tensorrt_llm` in 1.3
+    # TRT-LLM through its `LLM API` (pytorch backend)
     'trt_llm_api'   : _build_trt_llm_api_runtime,
+    # GGUF models through `llama-server` (llama.cpp), without deep learning framework
+    'llama_cpp' : _build_llama_cpp_runtime,
     'saved_model'   : SavedModelRuntime
 }

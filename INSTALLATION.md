@@ -5,16 +5,20 @@ deep-learning backends) shared by every `yui-mhcp` project. It is **project-agno
 once the environment is ready, install a given project with the short *Installation*
 section of its own `README.md` (typically `pip install -e .[<extras>]`).
 
-> **Versions.** The exact versions below (CUDA 13.1 toolkit, `tensorrt_llm 1.3.0rc29` with
-> `torch 2.14` cu132, the Blackwell TensorFlow wheel) are a **known-working combination tested
-> on 2026-10**. Adjust them to your GPU / CUDA using the linked archives.
+> **Quickstart.** You simply want to talk to your own companion ? The
+> [quickstart guide of `companion`](https://github.com/yui-mhcp/companion/blob/main/QUICKSTART.md)
+> is much shorter : it only requires `python` and `llama.cpp`, and you can skip this one !
+
+> **Versions.** The exact versions below (CUDA 13.1 toolkit, `tensorrt_llm 1.4.0rc6` with
+> `torch 2.15` cu132, the Blackwell TensorFlow wheel) are a **known-working combination tested
+> on 2026-12**. Adjust them to your GPU / CUDA using the linked archives.
 
 > **Distribution.** Commands target **Debian 13**; adapt the package-manager steps on other
 > distributions.
 
 > **Backends.** You only need the backend(s) your target project uses — see its `README.md`
-> and the matching subsection of [§4](#4-python-environment) : TensorRT-LLM for
-> `language_models`, TensorFlow for almost all the others, or both to combine an LLM with
+> and the matching subsection of [§4](#4-python-environment) : TensorRT-LLM **or**
+> llama.cpp for `language_models`, TensorFlow for almost all the others, or both to combine an LLM with
 > another project.
 
 ## 1. System packages
@@ -137,10 +141,45 @@ Then install the backend(s) your project needs, from the subsections below.
 
 ```bash
 # TensorRT-LLM (NVIDIA index) pulls `torch` and `torchvision` built for CUDA 13.2 (PyTorch index)
-pip install tensorrt_llm==1.3.0rc29 \
+pip install tensorrt_llm==1.4.0rc6 \
     --extra-index-url https://download.pytorch.org/whl/cu132 \
     --extra-index-url https://pypi.nvidia.com
 ```
+
+### llama.cpp (`language_models`, the light alternative)
+
+The `llama_cpp` runtime serves quantized (GGUF) language and embedding models through the
+`llama-server` binary. It needs neither CUDA toolkit, PyTorch nor TensorFlow, and also runs on
+AMD GPUs, on Mac or without GPU. As an order of magnitude, Qwen3.5-9B in 4 bits (vision
+included, 2 contexts of 16k tokens) and BGE-M3 take about 9 GB of VRAM.
+
+Download the archive of your platform from the
+[llama.cpp releases](https://github.com/ggml-org/llama.cpp/releases). Example for an NVIDIA GPU
+on Linux (tested with the build `b13604`) :
+
+```bash
+BUILD=b13604
+URL=https://github.com/ggml-org/llama.cpp/releases/download/$BUILD
+ARCHIVE=llama-$BUILD-bin-ubuntu-cuda-13.5-x64.tar.gz
+
+mkdir -p ~/llama.cpp && cd ~/llama.cpp
+wget $URL/$ARCHIVE $URL/cudart-$ARCHIVE
+tar xzf $ARCHIVE && tar xzf cudart-$ARCHIVE
+# the CUDA libraries must be next to the binary : without them, it silently runs on the CPU
+cp cudart-llama-$BUILD-bin-ubuntu-cuda-13.5-x64/lib* llama-$BUILD/
+
+# must list your GPU
+llama-$BUILD/llama-server --list-devices
+```
+
+Then tell the projects where it is (or add its directory to the `PATH`) :
+
+```bash
+echo "export LLAMA_SERVER=$HOME/llama.cpp/llama-$BUILD/llama-server" >> ~/.bashrc
+```
+
+The server is started and stopped by the runtime. The models are downloaded from Hugging Face at
+their first start.
 
 ### TensorFlow (almost all the other projects)
 

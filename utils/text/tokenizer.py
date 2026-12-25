@@ -36,6 +36,10 @@ multi_text_signature    = TensorSpec(shape = (None, None), dtype = 'int32', name
 text_length_signature   = TensorSpec(shape = (None, ), dtype = 'int32', name = 'length')
 multi_text_length_signature = TensorSpec(shape = (None, None), dtype = 'int32', name = 'length')
 
+# inserted after the first character of a special token written in a text (`Tokenizer.escape_special_tokens`) : the
+# word joiner (invisible, no line break), so that the text reads the same but is never encoded as the token
+SPECIAL_TOKEN_ESCAPE    = '\u2060'
+
 _clip_bpe_url   = 'https://raw.githubusercontent.com/openai/CLIP/master/clip/bpe_simple_vocab_16e6.txt.gz'
 _whisper_url   = 'https://raw.githubusercontent.com/openai/whisper/master/whisper/assets/{}/{}'
 
@@ -390,6 +394,16 @@ class Tokenizer:
             text = clean_text(text, self.cleaners_fn, tokens = tokens, ** kwargs)
         return strip(text, lstrip = self.lstrip, rstrip = self.rstrip)
     
+    def escape_special_tokens(self, text):
+        """
+            `text` with each of the special tokens it writes (`<|im_start|>`, `<think>`, ...) broken by an invisible
+            character (`SPECIAL_TOKEN_ESCAPE`, after its first one) : an untrusted text (a message of a user, the result
+            of a tool) then reads the same, but is never encoded as these tokens — it cannot open a message of another
+            role nor close its own. A text without special token is returned as is
+        """
+        if not text or not self._tokens_split_re or not isinstance(text, str): return text
+        return self._tokens_split_re.sub(lambda match: match.group(0)[0] + SPECIAL_TOKEN_ESCAPE + match.group(0)[1 :], text)
+
     @timer(log_if_root = False)
     def split_text(self, text):
         """

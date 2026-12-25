@@ -12,6 +12,7 @@
 import os
 import sys
 import logging
+import importlib
 
 from utils.generic_utils import import_submodules
 from .core.utils import *
@@ -20,8 +21,24 @@ from .core import BaseModel
 logger = logging.getLogger(__name__)
 
 def get_pretrained(name, ** kwargs):
-    if isinstance(name, dict): name, kwargs = name.pop('name'), {** kwargs, ** name}
-    
+    """
+        Returns the model `name`, restored from its saved configuration
+
+        `name` may be a `dict` holding the `name` of the model and the arguments of its constructor (which replace the
+        saved ones). With a `class` (`{module}:{class}`, e.g. `models.nlu.qwen3_5:Qwen3_5`), the model is created if
+        it does not exist yet, and only this module is imported.
+    """
+    if isinstance(name, dict):
+        kwargs  = {** kwargs, ** name}
+        name    = kwargs.pop('name')
+
+    if kwargs.get('class', None):
+        module, _, class_name = kwargs.pop('class').partition(':')
+        model_class = getattr(importlib.import_module(module), class_name)
+        # found by the next calls, which only give the name of the model
+        globals()[class_name] = model_class
+        return model_class(name = name, ** kwargs)
+
     model_class = get_model_class(name)
     if model_class is None:
         print_pretrained()
@@ -36,7 +53,8 @@ def get_pretrained(name, ** kwargs):
 def print_pretrained():
     _groups = {}
     
-    for f in os.listdir(get_saving_dir()):
+    directory = get_saving_dir()
+    for f in os.listdir(directory) if os.path.isdir(directory) else []:
         class_name = get_model_class(f)
         if class_name: _groups.setdefault(class_name, []).append(f)
     

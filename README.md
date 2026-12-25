@@ -2,7 +2,9 @@
 
 ![Python](https://img.shields.io/badge/python-3.12-blue.svg)
 ![License](https://img.shields.io/badge/licence-AGPL--3.0-green.svg)
-![Version](https://img.shields.io/badge/version-1.1.0-orange.svg)
+![Version](https://img.shields.io/badge/version-1.2.0-orange.svg)
+
+> :warning: **Read-only copy** : this repository is a copy of [companion](https://github.com/yui-mhcp/companion), the main `yui-mhcp` project, specialized in Text-To-Speech (TTS). It is updated at each release, and keeps its own documentation, notebooks and learning resources. Please open your issues and pull requests in [companion](https://github.com/yui-mhcp/companion/issues) ! :smile:
 
 This repository provides a modular Text-To-Speech (TTS) toolkit built on the yui-mhcp `BaseModel` interface, featuring the `Tacotron-2` synthesizer, the `WaveGlow` vocoder, and the `SV2TTS` extension for zero-shot voice cloning.
 
@@ -43,6 +45,7 @@ Check the [CHANGELOG](CHANGELOG.md) file for the latest updates of this project,
 │   │   └── waveglow.py             : WaveGlow vocoder (both pytorch and tensorflow)
 │   └── weights_converter.py     : utilities to convert weights between different models
 ├── pretrained_models       : pretrained checkpoints (unzip the downloaded models here)
+├── runtimes                : model runtimes (`keras`, `transformers`, `ONNX`, `TensorRT`, `TensorRT-LLM` and `llama.cpp`)*
 ├── tests                   : `pytest` suite mirroring the `utils` / `loggers` / model tree*
 ├── utils                   : shared data-processing / keras utilities*
 ├── example_outputs             : some pre-computed audios (cf the `text_to_speech` notebook)
@@ -57,7 +60,7 @@ Check the [CHANGELOG](CHANGELOG.md) file for the latest updates of this project,
 └── README.md                   : this file
 ```
 
-\* The `loggers`, `utils`, `models/core` and most of the `tests` tree are the shared foundation maintained in [the data_processing](https://github.com/yui-mhcp/data_processing) and [base_dl_project](https://github.com/yui-mhcp/base_dl_project) repositories — check them for more information about the unextended modules / structure / main classes.
+\* The `loggers`, `runtimes`, `utils`, `models/core` and most of the `tests` tree are the shared foundation maintained in [companion](https://github.com/yui-mhcp/companion) — check the [data_processing](https://github.com/yui-mhcp/data_processing) and [base_dl_project](https://github.com/yui-mhcp/base_dl_project) repositories for more information about the unextended modules / structure / main classes.
 
 \* Check the [encoders](https://github.com/yui-mhcp/encoders) project for more information about the speaker encoder used by the `SV2TTS` models.
 
@@ -98,7 +101,11 @@ The SV2TTS models are fine-tuned from pretrained Tacotron2 models, by using the 
 
 Models must be unzipped in the `pretrained_models/` directory!
 
-**Important Note**: These links will be updated in a future version, and the converted keras weights of `WaveGlow` will also be added. 
+**Important Note**: Some weights are not published yet, and will be added in the next release :
+- The converted `keras` weights of the `WaveGlow` vocoder, required by all the models above to produce an audio
+- `sv2tts_siwis_v3`, the default french model (`lang = 'fr'`). The other french models have to be given by their name (e.g., `model = 'sv2tts_siwis_v2'`)
+
+The links above will also be updated.
 
 ## Installation and usage
 

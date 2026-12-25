@@ -779,7 +779,7 @@ def _get_inference_lengths(self,
     """
     state_length, init_length = 0, 0
     if initial_state and isinstance(initial_state, dict):
-        from .transformers.transformer_arch import _get_state_step
+        from .transformers.transformer_arch import _get_state_length
         
         state_length    = _get_state_length(initial_state)
         init_length     += state_length

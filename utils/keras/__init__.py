@@ -26,7 +26,6 @@ except:
 from . import ops
 from .gpu import *
 from .compile import *
-from .runtimes import *
 from .ops.execution_contexts import *
 
 def show_version():

@@ -43,7 +43,7 @@ def _case_tensor():
     return K.convert_to_tensor(x), x
 
 def _case_dataframe():
-    import pandas as pd
+    pd = pytest.importorskip('pandas')
     x  = np.reshape(np.arange(64), [4, 16])
     df = pd.DataFrame([{'id' : i, 'embedding' : emb} for i, emb in enumerate(x)])
     return df, x

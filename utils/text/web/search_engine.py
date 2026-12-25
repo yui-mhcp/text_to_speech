@@ -12,7 +12,7 @@
 import os
 import time
 import queue
-import urllib
+import urllib.request
 import logging
 import collections
 
@@ -135,7 +135,7 @@ class SearchEngine(ABC):
     @classmethod
     def get_cache_path(cls, file):
         return os.path.join(
-            _cache_root, cls.cache_dir or cls.__name__.lower().replace('engine', ''), file
+            _cache_dir, cls.cache_dir or cls.__name__.lower().replace('engine', ''), file
         )
 
 class WebSearchEngine(SearchEngine):
@@ -186,7 +186,7 @@ def process_urls(urls,
         from ...databases import init_database
 
         _cache = init_database(
-            'JSONDir', path = os.path.join(_cache_root, 'parsed'), primary_key = 'url'
+            'JSONDir', path = os.path.join(_cache_dir, 'parsed'), primary_key = 'url'
         )
     
     buffer  = queue.Queue()
@@ -213,7 +213,7 @@ def process_urls(urls,
         try:
             with Timer('waiting request'):
                 idx, url, response = buffer.get(
-                    timeout = max(0.01, timeout - ellapsed_time) if timeout and parsed else None
+                    timeout = max(0.01, timeout - (time.time() - start_time)) if timeout and results else None
                 )
         except queue.Empty:
             logger.info('Timeout exceeded, stopping the search...')

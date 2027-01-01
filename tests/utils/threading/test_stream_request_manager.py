@@ -21,9 +21,12 @@ The parent side (`ParentRequestManager`) skips the late 'finished' status of a r
 at `END_OF_REQUEST`, and still flags the other messages of an unknown request.
 """
 
+import asyncio
 import inspect
 
-from threading import Event
+from threading import Event, Thread
+
+import pytest
 
 from utils.threading.stream_request_manager import ChildRequestManager, RequestManager
 
@@ -110,3 +113,38 @@ def test_an_unknown_request_output_is_an_error(caplog):
     with caplog.at_level('ERROR'):
         manager.put(7, {'id' : 7, 'type' : 'output', 'content' : 'x'})
     assert len(caplog.records) == 1
+
+def test_a_request_of_a_dead_process_is_aborted():
+    """ Its pipe is broken : there is nothing left to abort """
+    def broken(message): raise BrokenPipeError()
+
+    manager = _parent(1)
+    manager.pipe.send = broken
+    manager.abort_request(1)
+    assert not manager.is_active(1)
+
+def test_the_consumer_of_an_aborted_request_is_woken_up():
+    manager, items = _parent(1), []
+    consumer = Thread(target = lambda: items.append(manager.get(1)), daemon = True)
+    consumer.start()
+    manager.abort_request(1)
+    consumer.join(5)
+    assert not consumer.is_alive() and items[0]['content'] == 'finished'
+
+    # its pending items are dropped, whenever it reads again
+    manager = _parent(2)
+    manager.put(2, {'id' : 2, 'type' : 'output', 'content' : 'text'})
+    manager.abort_request(2)
+    assert manager.get_nowait(2)['content'] == 'finished' and manager.get(2)['content'] == 'finished'
+    with pytest.raises(KeyError): manager.get_nowait(3)
+
+def test_the_async_consumer_of_an_aborted_request_is_woken_up():
+    async def main():
+        manager = _parent()
+        manager.init_request(1, loop = asyncio.get_running_loop())
+        consumer = asyncio.ensure_future(manager.aget(1))
+        await asyncio.sleep(0)
+        manager.abort_request(1)
+        return (await asyncio.wait_for(consumer, 5))['content'], (await manager.aget(1))['content']
+
+    assert asyncio.run(main()) == ('finished', 'finished')

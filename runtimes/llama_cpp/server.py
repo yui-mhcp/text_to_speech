@@ -25,7 +25,7 @@ import http.client
 from urllib.parse import urlsplit
 
 from loggers import timer
-from ..runtime import EngineFailure, ContextLengthError
+from ..runtime import DOWNLOAD, LOAD, Runtime, EngineFailure, ContextLengthError
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +33,11 @@ logger = logging.getLogger(__name__)
 SERVER_VARIABLE     = 'LLAMA_SERVER'
 # the variable `llama-server` itself reads its API key from
 API_KEY_VARIABLE    = 'LLAMA_API_KEY'
+
+# the events of the server while it downloads then loads its model (the recent versions only)
+PROGRESS_PATH       = '/models/sse'
+# at most one report per interval (in seconds) : the server sends an event per MB
+PROGRESS_INTERVAL   = 0.5
 
 _supervisor = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'supervisor.py')
 
@@ -134,31 +139,50 @@ class LlamaServer:
         raise ConnectionError('`llama-server` cannot be reached at {} : {}'.format(self.url, error)) from error
 
     def wait_ready(self, timeout = None):
-        """ Waits for the model to be loaded (a server answers `503` meanwhile) """
+        """ Waits for the model to be loaded (a server answers `503` meanwhile), its progress told to `Runtime.on_progress` """
         deadline = time.monotonic() + timeout if timeout else None
-        while True:
-            reason = self.exit_reason()
-            if reason is not None:
-                time.sleep(0.1) # its last lines are being read
-                raise RuntimeError('`llama-server` failed to start : {}\n  {}'.format(reason, '\n  '.join(self.logs)))
+        progress = None
+        try:
+            while True:
+                reason = self.exit_reason()
+                if reason is not None:
+                    time.sleep(0.1) # its last lines are being read
+                    raise RuntimeError('`llama-server` failed to start : {}\n  {}'.format(reason, '\n  '.join(self.logs)))
 
-            error = None
-            try:
-                self.request('GET', '/health')
-                return self
-            except EngineFailure:
-                continue
-            except LlamaServerError as e:
-                if e.status != 503: raise
-                error = e
-            except ConnectionError as e:
-                if not self.is_owned: raise
-                error = e
+                error = None
+                try:
+                    self.request('GET', '/health')
+                    return self
+                except EngineFailure:
+                    continue
+                except LlamaServerError as e:
+                    if e.status != 503: raise
+                    error = e
+                    # it answers, but its model is not ready
+                    if progress is None: progress = self._follow_progress()
+                except ConnectionError as e:
+                    if not self.is_owned: raise
+                    error = e
 
-            if deadline is not None and time.monotonic() > deadline:
-                self.stop()
-                raise TimeoutError('`llama-server` is not ready after {} s : {}'.format(timeout, error))
-            time.sleep(0.2)
+                if deadline is not None and time.monotonic() > deadline:
+                    self.stop()
+                    raise TimeoutError('`llama-server` is not ready after {} s : {}'.format(timeout, error))
+                time.sleep(0.2)
+        finally:
+            if progress: progress.abort()
+
+    def _follow_progress(self):
+        """ Reports the progress of the server from another thread, until the `LlamaResponse` returned is aborted
+            (`False` when there is nothing to follow : the progress is only shown, it never fails a start) """
+        if Runtime.on_progress is None: return False
+        try:
+            response = self.open('GET', PROGRESS_PATH)
+        except (EngineFailure, ConnectionError):
+            return False
+        threading.Thread(
+            target = _report_events, args = (response, Runtime.on_progress), name = 'llama-server progress', daemon = True
+        ).start()
+        return response
 
     def stop(self, timeout = 15.):
         """ Stops the server if it has been started here """
@@ -197,7 +221,7 @@ class LlamaServer:
             # through the environment : a command line is readable by the other users of the machine
             env     = {** os.environ, API_KEY_VARIABLE : api_key},
             # a Ctrl+C in the terminal is for this process, which stops the server by itself
-            start_new_session   = True
+            ** _detached()
         )
         server  = cls('http://127.0.0.1:{}'.format(port), api_key = api_key, process = process, timeout = timeout)
         try:
@@ -302,6 +326,36 @@ def connect(path, args, *, api_key = None, server_path = None, startup_timeout =
         return LlamaServer(path, api_key = api_key, timeout = timeout).wait_ready(startup_timeout)
     return LlamaServer.start(args, binary = server_path, startup_timeout = startup_timeout, timeout = timeout)
 
+def _report_events(response, on_progress):
+    """ Tells `on_progress` the events of `PROGRESS_PATH`, at most one per `PROGRESS_INTERVAL` within a stage """
+    stage, reported = None, 0.
+    try:
+        for event in response.events():
+            progress = _progress_of(event)
+            if progress is None: continue
+
+            now = time.monotonic()
+            if progress[0] == stage and now - reported < PROGRESS_INTERVAL: continue
+            stage, reported = progress[0], now
+            on_progress(* progress)
+    except Exception as e:
+        # an older server does not know this path
+        logger.debug('No progress from `llama-server` : {}'.format(e))
+
+def _progress_of(event):
+    """ The `(stage, done, total)` of an event of the server (the files downloaded, else the parts of the model loaded),
+        `None` when it tells none """
+    progress = (event.get('data', None) or {}).get('progress', None)
+    if not progress: return None
+
+    if event.get('event', None) == 'download_progress':
+        files = progress.values()
+        total = sum(file['total'] for file in files)
+        return (DOWNLOAD, sum(file['done'] for file in files), total) if total else None
+
+    stages = progress['stages']
+    return LOAD, (stages.index(progress['current']) + progress['value']) / len(stages), 1
+
 def _build_error(data, status = None):
     """ The exception of an error answer (`{'error' : {...}}`) """
     if isinstance(data, bytes):
@@ -321,6 +375,11 @@ def _build_error(data, status = None):
     return LlamaServerError(
         '`llama-server` refused the request : {}'.format(message), status = status or error.get('code', None), kind = kind
     )
+
+def _detached():
+    """ The `Popen` arguments keeping the Ctrl+C of the terminal away from a process (Windows ignores the sessions) """
+    if os.name == 'nt': return {'creationflags' : subprocess.CREATE_NEW_PROCESS_GROUP}
+    return {'start_new_session' : True}
 
 def _free_port():
     with socket.socket() as sock:

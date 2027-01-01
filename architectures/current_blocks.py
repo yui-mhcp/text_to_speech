@@ -186,7 +186,7 @@ def set_cudnn_lstm(layer, use_cudnn = _use_cudnn_lstm, ** _):
     elif isinstance(layer, layers.Bidirectional):
         _layers = (layer.forward_layer, layer.backward_layer)
     else:
-        _layers = layer
+        _layers = (layer, )
     
     for l in _layers:
         if hasattr(l, 'use_cudnn'):

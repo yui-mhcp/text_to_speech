@@ -17,7 +17,7 @@ import threading
 import numpy as np
 
 from loggers import Timer, timer
-from utils.generic_utils import time_to_string
+from utils.generic_utils import generation_to_string
 from ..runtime import EngineFailure, ContextLengthError
 from ..utils.stop_watcher import StopWatcher
 from .base import BaseLLMAPIRuntime
@@ -289,11 +289,9 @@ class TensorRTLLMAPIRuntime(BaseLLMAPIRuntime):
             result = [[list(seq.token_ids) for seq in out.outputs] for out in outputs]
 
         if logger.isEnabledFor(logging.INFO):
-            t1 = time.perf_counter()
-            n  = sum(sum(len(beam) for beam in beams) for beams in result)
-            logger.info('[TRT-LLM API] {} tokens generated in {} ({:.3f} tokens/sec)'.format(
-                n, time_to_string(t1 - t0), n / (t1 - t0)
-            ))
+            seconds = time.perf_counter() - t0
+            n       = sum(sum(len(beam) for beam in beams) for beams in result)
+            logger.info('[TRT-LLM API] {}'.format(generation_to_string(n, seconds)))
 
         return result
 

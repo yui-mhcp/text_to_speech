@@ -11,4 +11,5 @@
 
 from .describe import *
 from .saving import *
+from .hub import *
 from .migration import *

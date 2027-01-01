@@ -12,7 +12,6 @@
 import os
 import copy
 import logging
-import warnings
 
 from functools import cache
 
@@ -200,14 +199,18 @@ class CheckpointManager:
                 import tensorflow as tf
                 
                 from models.weights_converter import (
-                    name_based_partial_transfer_learning, load_saved_model_variables
+                    load_saved_model_variables, name_based_partial_transfer_learning,
+                    transfer_sequential_weights
                 )
                 
-                name_based_partial_transfer_learning(
-                    self.model, load_saved_model_variables(filename), source = 'saved_model'
-                )
+                variables = load_saved_model_variables(filename)
+                if not transfer_sequential_weights(self.model, variables):
+                    name_based_partial_transfer_learning(self.model, variables, source = 'saved_model')
             except Exception as e:
-                warnings.warn('Unable to restore weights from tensorflow checkpoint : {}\nMake sure to manually restore weights, as the model is currently randomly initialized !'.format(e))
+                # never go further : the (randomly initialized) weights would be saved as a valid checkpoint
+                raise RuntimeError(
+                    'Unable to restore the weights from the tensorflow checkpoint `{}` : {}'.format(filename, e)
+                ) from e
         else:
             raise RuntimeError('Unsupported checkpoint file format : {}'.format(filename))
         

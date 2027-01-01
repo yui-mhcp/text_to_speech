@@ -204,6 +204,20 @@ def test_terminate_wakes_up_pending_getters(fake_mp_process):
         run_with_timeout(res.get, timeout = 5)
 
 
+def test_a_process_ignoring_its_termination_is_killed(monkeypatch):
+    class _Stubborn(_FakeMPProcess):
+        def terminate(self):
+            pass
+
+        def kill(self):
+            super().terminate()
+
+    monkeypatch.setattr(process_module.multiprocessing, 'Process', _Stubborn)
+    monkeypatch.setattr(process_module, 'TERMINATE_TIMEOUT', 0.01)
+    p = Process(lambda ** kw: None, name = 'stubborn-test', input_stream = 'queue').start()
+    run_with_timeout(p.terminate, timeout = 5)
+    assert not p.is_alive()
+
 def test_runs_function_in_a_thread():
     box = {}
 

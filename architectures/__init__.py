@@ -15,6 +15,7 @@ import inspect
 
 from .hparams import HParams
 from .current_blocks import _keras_layers, set_cudnn_lstm
+from .layers.custom_activations import CustomActivation
 from .simple_models import classifier, perceptron, simple_cnn
 from utils.generic_utils import import_submodules
 

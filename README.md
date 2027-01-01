@@ -2,7 +2,7 @@
 
 ![Python](https://img.shields.io/badge/python-3.12-blue.svg)
 ![License](https://img.shields.io/badge/licence-AGPL--3.0-green.svg)
-![Version](https://img.shields.io/badge/version-1.2.0-orange.svg)
+![Version](https://img.shields.io/badge/version-1.3.0-orange.svg)
 
 > :warning: **Read-only copy** : this repository is a copy of [companion](https://github.com/yui-mhcp/companion), the main `yui-mhcp` project, specialized in Text-To-Speech (TTS). It is updated at each release, and keeps its own documentation, notebooks and learning resources. Please open your issues and pull requests in [companion](https://github.com/yui-mhcp/companion/issues) ! :smile:
 
@@ -44,7 +44,7 @@ Check the [CHANGELOG](CHANGELOG.md) file for the latest updates of this project,
 │   │   ├── tacotron2.py            : Tacotron-2 synthesizer
 │   │   └── waveglow.py             : WaveGlow vocoder (both pytorch and tensorflow)
 │   └── weights_converter.py     : utilities to convert weights between different models
-├── pretrained_models       : pretrained checkpoints (unzip the downloaded models here)
+├── pretrained_models       : pretrained checkpoints (the published models are downloaded here)
 ├── runtimes                : model runtimes (`keras`, `transformers`, `ONNX`, `TensorRT`, `TensorRT-LLM` and `llama.cpp`)*
 ├── tests                   : `pytest` suite mirroring the `utils` / `loggers` / model tree*
 ├── utils                   : shared data-processing / keras utilities*
@@ -90,22 +90,30 @@ The SV2TTS models are fine-tuned from pretrained Tacotron2 models, by using the 
 
 ### Model weights
 
+The following models are published on [Hugging Face](https://huggingface.co/yui-mhcp), and **automatically downloaded at their first use** in the `pretrained_models/` directory ! :yum:
+
+| Name      | Language  | Dataset   | Class     | Trainer   | Licence   | Weights   |
+| :-------: | :-------: | :-------: | :-------: | :-------: | :-------: | :-------: |
+| pretrained_tacotron2 (default `en`)   | `en`      | [LJSpeech](https://keithito.com/LJ-Speech-Dataset/)   | `Tacotron2`   | [NVIDIA](https://github.com/NVIDIA)   | BSD-3-Clause  | [Hugging Face](https://huggingface.co/yui-mhcp/pretrained_tacotron2)  |
+| sv2tts_siwis_v3 (default `fr`)    | `fr`      | [SIWIS](https://datashare.ed.ac.uk/handle/10283/2353?show=full), [VoxForge](http://www.voxforge.org/), [CommonVoice](https://commonvoice.mozilla.org/fr/datasets)   | `SV2TTSTacotron2` | [me](https://github.com/yui-mhcp) | AGPL-3.0  | [Hugging Face](https://huggingface.co/yui-mhcp/sv2tts_siwis_v3)   |
+| WaveGlow (default vocoder)    | all       | [LJSpeech](https://keithito.com/LJ-Speech-Dataset/)   | `WaveGlow`    | [NVIDIA](https://github.com/NVIDIA)   | BSD-3-Clause  | [Hugging Face](https://huggingface.co/yui-mhcp/WaveGlow)  |
+
+**Note** : `sv2tts_siwis_v3` is provided with the embeddings of the `SIWIS` voice. Its speaker encoder, required to compute the embedding of another voice, is now published too : [audio_encoder_256_mel_lstm](https://huggingface.co/yui-mhcp/audio_encoder_256_mel_lstm) ! It is not part of this repository : use it with the [encoders](https://github.com/yui-mhcp/encoders) project, or with [companion](https://github.com/yui-mhcp/companion) which contains both. As `sv2tts_siwis_v3` is fine-tuned on a single voice, the similarity with another one is not guaranteed.
+
+<details>
+<summary>Legacy models (Google Drive, not updated anymore)</summary>
+
+These models have to be downloaded manually, and unzipped in the `pretrained_models/` directory.
+
 | Name      | Language  | Dataset   | Synthesizer   | Vocoder   | Speaker Encoder   | Trainer   | Weights   |
 | :-------: | :-------: | :-------: | :-----------: | :-------: | :---------------: | :-------: | :-------: |
-| pretrained_tacotron2  | `en`      | [LJSpeech](https://keithito.com/LJ-Speech-Dataset/)   | `Tacotron2`   | `WaveGlow`    | / | [NVIDIA](https://github.com/NVIDIA)   | [Google Drive](https://drive.google.com/file/d/1mnhPgOE8IrQ3cTtfwOScZEn3aFZvaZG7/view?usp=sharing)  |
 | tacotron2_siwis   | `fr`      | [SIWIS](https://datashare.ed.ac.uk/handle/10283/2353?show=full)   | `Tacotron2`   | `WaveGlow`    | / | [me](https://github.com/yui-mhcp) | [Google Drive](https://drive.google.com/file/d/1r3Dzu5V1A34-StUeKPt0Fl_RoQohu8t_/view?usp=sharing)  |
 | sv2tts_tacotron2_256  | `fr`      | [SIWIS](https://datashare.ed.ac.uk/handle/10283/2353?show=full), [VoxForge](http://www.voxforge.org/), [CommonVoice](https://commonvoice.mozilla.org/fr/datasets)   | `SV2TTSTacotron2`   | `WaveGlow`    | [Google Drive](https://drive.google.com/file/d/1-WWfmQs7pGRQpcZPI6mn9c4FTWnrHZem/view?usp=sharing) | [me](https://github.com/yui-mhcp)  | [Google Drive](https://drive.google.com/file/d/1at9bYsAoazqMccDBXW089DjivMS1Nb2x/view?usp=sharing)  |
 | sv2tts_siwis  | `fr`      | [SIWIS](https://datashare.ed.ac.uk/handle/10283/2353?show=full), [VoxForge](http://www.voxforge.org/), [CommonVoice](https://commonvoice.mozilla.org/fr/datasets)   | `SV2TTSTacotron2`   | `WaveGlow`    | [Google Drive](https://drive.google.com/file/d/1-WWfmQs7pGRQpcZPI6mn9c4FTWnrHZem/view?usp=sharing) | [me](https://github.com/yui-mhcp)  | [Google Drive](https://drive.google.com/file/d/1GESyvKozvWEj7nfC7Qin2xuMJrL4pqTS/view?usp=sharing)  |
 | sv2tts_tacotron2_256_v2   | `fr`      | [SIWIS](https://datashare.ed.ac.uk/handle/10283/2353?show=full), [VoxForge](http://www.voxforge.org/), [CommonVoice](https://commonvoice.mozilla.org/fr/datasets)   | `SV2TTSTacotron2`   | `WaveGlow`    | [Google Drive](https://drive.google.com/file/d/1bzj9412l0Zje3zLaaqGOBNaQRBYLVO2q/view?usp=share_link) | [me](https://github.com/yui-mhcp)  | [Google Drive](https://drive.google.com/file/d/1UK44V7C-hlj_pziAuQnJnHxAwLyoxcjt/view?usp=share_link)  |
 | sv2tts_siwis_v2   | `fr`      | [SIWIS](https://datashare.ed.ac.uk/handle/10283/2353?show=full)   | `SV2TTSTacotron2`   | `WaveGlow`    | [Google Drive](https://drive.google.com/file/d/1bzj9412l0Zje3zLaaqGOBNaQRBYLVO2q/view?usp=share_link) | [me](https://github.com/yui-mhcp)  | [Google Drive](https://drive.google.com/file/d/1BaCSuWeydNj5z0b6dgKddPUDM2j4rPvu/view?usp=share_link)  |
 
-Models must be unzipped in the `pretrained_models/` directory!
-
-**Important Note**: Some weights are not published yet, and will be added in the next release :
-- The converted `keras` weights of the `WaveGlow` vocoder, required by all the models above to produce an audio
-- `sv2tts_siwis_v3`, the default french model (`lang = 'fr'`). The other french models have to be given by their name (e.g., `model = 'sv2tts_siwis_v2'`)
-
-The links above will also be updated.
+</details>
 
 ## Installation and usage
 
@@ -142,7 +150,7 @@ os.environ['KERAS_BACKEND'] = 'tensorflow'
 
 from models.tts import tts
 
-# Perform TTS with the default English model (Tacotron-2 + WaveGlow) ...
+# Perform TTS with the default English model (Tacotron-2 + WaveGlow, downloaded at the first call) ...
 text = "Hello world ! I hope you will enjoy this funny API for Text-To-Speech !"
 _ = tts(text, lang = 'en', directory = 'example_outputs/en', display = True)
 
@@ -178,8 +186,8 @@ Tests are annotated with markers (declared in `pyproject.toml`) so the suite ada
 - [x] Train a `SV2TTS` model based on an encoder trained with the `GE2E` loss
 - [x] Add support for long text inference
 - [x] Add support for streaming inference
-- [ ] Update the pretrained models links + add the `WaveGlow` model
-- [ ] Update the speaker encoder module
+- [x] Update the pretrained models links + add the `WaveGlow` model
+- [x] Update the speaker encoder module
 - [ ] Update the `Google Colab` demo
 - [ ] Update the training notebooks
 - [ ] Train new `SV2TTS` models based on the optimized pre-processing codes
@@ -267,14 +275,14 @@ For more information about the AGPL-3.0 license, please visit [the official webs
 
 ## Citation
 
-If you find this project useful in your work, please add this citation to give it more visibility! :yum:
+If you find this project useful in your work, please cite `companion`, the main project it belongs to, to give it more visibility! :yum:
 
-```
-@misc{yui-mhcp,
-    author  = {yui},
-    title   = {A Deep Learning projects centralization},
-    year    = {2021},
+```bibtex
+@misc{yui-companion,
+    author  = {yui-mhcp},
+    title   = {{Companion}: An Open-Source Engine for Local {AI} Companions with Long-Term Memory},
+    year    = {2026},
     publisher   = {GitHub},
-    howpublished    = {\url{https://github.com/yui-mhcp}}
+    howpublished    = {\url{https://github.com/yui-mhcp/companion}}
 }
 ```

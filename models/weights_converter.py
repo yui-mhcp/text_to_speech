@@ -45,6 +45,9 @@ def _split_attn(values, keys = ['query', 'key', 'value']):
             splitted[k].append(b)
     return splitted
 
+# the variables of a flat `Sequential` in a `tensorflow` checkpoint (the ones of a RNN are in its `cell`)
+_sequential_variable    = re.compile(r'^(?:[^/]+/)?layer_with_weights-(\d+)/(?:cell/)?([^/]+)$')
+
 _attn_patterns = {'/v_' : '/value_', '/q_' : '/query_', '/k_' : '/key_', '/c_' : '/output_'}
 _transformer_patterns = {
     '/mlp' : '/ffn', '/(layers|resblocks)/' : '/layer_', '/(self_)?attn' : '/mha',
@@ -109,6 +112,50 @@ def load_saved_model_variables(path):
     return {
         k.replace('/.ATTRIBUTES/VARIABLE_VALUE', '') : v for k, v in weights.items()
     }
+
+def transfer_sequential_weights(model, variables):
+    """
+        Transfers the weights of a (flat) `Sequential` saved in a `tensorflow` checkpoint. Its layers are only identified
+        by their position (`layer_with_weights-{i}`), so the name-based transfer has nothing to match them.
+
+        Arguments :
+            - model : the target `keras.Sequential`
+            - variables : the mapping `{var_name : variable}` (see `load_saved_model_variables`)
+        Return :
+            - transferred   : `False` if the checkpoint is not the one of a flat `Sequential` (the model is unchanged)
+
+        Raises a `ValueError` if the layers or the shapes differ : a partial transfer is never performed.
+    """
+    import keras
+
+    if not isinstance(model, keras.Sequential): return False
+
+    saved = {}
+    for name, value in variables.items():
+        if '/.OPTIMIZER_SLOT' in name or not re.search(r'(^|/)layer_with_weights-', name): continue
+        match = _sequential_variable.match(name)
+        if match is None: return False
+        saved.setdefault(int(match.group(1)), {})[match.group(2)] = value
+
+    if not saved: return False
+
+    layers = [layer for layer in model.layers if layer.weights]
+    if sorted(saved) != list(range(len(layers))):
+        raise ValueError('The checkpoint has {} layers with weights, but the model has {}'.format(len(saved), len(layers)))
+
+    new_weights = []
+    for i, layer in enumerate(layers):
+        targets = {get_var_name(v).split('/')[-1] : tuple(v.shape) for v in layer.weights}
+        shapes  = {k : v.shape for k, v in saved[i].items()}
+        if shapes != targets:
+            raise ValueError('The layer {} ({}) does not match the checkpoint :\n  Model : {}\n  Checkpoint : {}'.format(
+                i, layer.name, targets, shapes
+            ))
+        new_weights.append([saved[i][name] for name in targets])
+
+    for layer, weights in zip(layers, new_weights): layer.set_weights(weights)
+    logger.info('Weights of {} layers transferred successfully !'.format(len(layers)))
+    return True
 
 def get_model_name(variables, model = None, threshold = 0.6):
     """

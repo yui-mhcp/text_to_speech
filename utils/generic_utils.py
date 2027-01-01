@@ -46,6 +46,11 @@ def time_to_string(seconds):
         '{:.3f} sec'.format(s) if m + h == 0 else '{}sec'.format(int(s))
     )
 
+def generation_to_string(n, seconds):
+    """ Describes the generation of `n` tokens in `seconds`, without its speed when no time has been measured """
+    speed = ' ({:.3f} tokens/sec)'.format(n / seconds) if seconds > 0 else ''
+    return '{} tokens generated in {}{}'.format(n, time_to_string(seconds), speed)
+
 def timestamp_to_str(timestamp, include_time = True, tz = None):
     """ The calendar date of `timestamp`, read in the time zone `tz` (an IANA name / `tzinfo`,
         `None` = the machine's local time) """

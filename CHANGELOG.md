@@ -2,6 +2,21 @@
 
 This file tracks the major updates of the [text_to_speech](https://github.com/yui-mhcp/text_to_speech) project. For the global, cross-project overview of all the `yui-mhcp` repositories, see the [central CHANGELOG](https://github.com/yui-mhcp/yui-mhcp/blob/main/CHANGELOG.md) :smile:
 
+## [v1.3.0] - 01/01/2027 - New Year update ! :yum:
+
+The pretrained models are finally published, vocoder included !
+
+### Major updates
+
+- The default models (`pretrained_tacotron2`, `sv2tts_siwis_v3` and `WaveGlow`) are now published on [Hugging Face](https://huggingface.co/yui-mhcp), and automatically downloaded at their first use ! :yum: The previous models (Google Drive) are now considered as legacy
+- The speaker encoder of `sv2tts_siwis_v3` is published too ([audio_encoder_256_mel_lstm](https://huggingface.co/yui-mhcp/audio_encoder_256_mel_lstm)), and can be used with the [encoders](https://github.com/yui-mhcp/encoders) project
+
+### Minor updates
+
+- `huggingface_hub` is now a dependency of the project
+- `SV2TTSTacotron2.embed_dataset` has been removed, as it was not working anymore
+- The shared `utils` / `loggers` / `models/core` foundation has been synced (see the [data_processing CHANGELOG](https://github.com/yui-mhcp/data_processing/blob/main/CHANGELOG.md) and the [base_dl_project CHANGELOG](https://github.com/yui-mhcp/base_dl_project/blob/main/CHANGELOG.md))
+
 ## [v1.2.0] - 25/12/2026 - Christmas update ! :yum:
 
 Minor release, synced with the shared foundation !

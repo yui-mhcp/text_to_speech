@@ -120,7 +120,8 @@ def euclidian_distance(x, y, *, fast = True, as_matrix = False):
         yy = ops.einsum('...i, ...i -> ...', y, y)
         xy = dot_product(x, y, as_matrix = as_matrix)
         if as_matrix: xx, yy = ops.expand_dims(xx, -1), ops.expand_dims(yy, -2)
-        return ops.sqrt(xx - 2 * xy + yy)
+        # the rounding errors may give a (slightly) negative value for close vectors
+        return ops.sqrt(ops.maximum(ops.add(ops.subtract(xx, 2 * xy), yy), 0.))
     
     x, y = _maybe_expand_for_matrix(x, y, as_matrix = as_matrix)
     return ops.sqrt(ops.sum(ops.square(ops.subtract(x, y)), axis = -1))
@@ -129,7 +130,7 @@ def euclidian_distance(x, y, *, fast = True, as_matrix = False):
 def dice_coeff(x, y, *, as_matrix = False):
     if as_matrix: raise NotImplementedError()
     
-    inter = ops.sum(x * y)
+    inter = ops.sum(ops.multiply(x, y))
     union = ops.sum(x) + ops.sum(y)
     return ops.divide_no_nan(2 * inter, union)
 

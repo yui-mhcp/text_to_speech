@@ -21,7 +21,8 @@ Backend handling (mirrors the old ``TestNumpyDistance`` / ``TestTensorDistance``
     ``keras`` (``utils.keras.ops`` dispatches ``np.ndarray`` to numpy), so these
     cases run **without keras** and are therefore left unmarked.
   - ``tensor`` : both inputs converted to ``keras`` tensors -> marked ``keras``.
-  - ``mixed``  : numpy query + tensor points -> marked ``keras``. The output type
+  - ``mixed`` / ``mixed_reversed`` : numpy query + tensor points (resp. tensor query
+    + numpy points) -> marked ``keras``. The output type
     is backend-dependent here, so only the *values* are checked (as the old
     ``TestTensorAndArrayDistance`` did).
 
@@ -52,6 +53,7 @@ _BACKENDS = [
     pytest.param('numpy',  id = 'numpy'),
     pytest.param('tensor', id = 'tensor', marks = pytest.mark.keras),
     pytest.param('mixed',  id = 'mixed',  marks = pytest.mark.keras),
+    pytest.param('mixed_reversed', id = 'mixed_reversed', marks = pytest.mark.keras),
 ]
 
 @pytest.fixture(params = _BACKENDS)
@@ -63,6 +65,7 @@ def _prepare(backend, q, p, dtype = 'float32'):
     q, p = q.astype(dtype), p.astype(dtype)
     if backend == 'numpy':  return q, p
     if backend == 'mixed':  return q, _to_tensor(p, dtype)
+    if backend == 'mixed_reversed': return _to_tensor(q, dtype), p
     return _to_tensor(q, dtype), _to_tensor(p, dtype)
 
 def _device_cpu(backend):
@@ -327,3 +330,10 @@ def test_knn_graph_compatible(vectors, asserts):
         asserts.assert_graph_compatible(
             knn, q, p, distance_metric = 'euclidian', ids = ids
         )
+
+def test_euclidian_fast_is_finite_for_identical_vectors():
+    """ The rounding errors of the fast path must not give the square root of a negative value. """
+    x = np.random.default_rng(0).normal(size = (64, 256)).astype(np.float32)
+    x = x / np.linalg.norm(x, axis = -1, keepdims = True)
+    d = np.asarray(euclidian_distance(x, x, as_matrix = True))
+    assert np.all(np.isfinite(d)) and np.all(np.diag(d) < 1e-2)

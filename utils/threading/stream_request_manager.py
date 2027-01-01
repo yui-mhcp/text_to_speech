@@ -21,6 +21,19 @@ from .process import run_in_thread
 
 logger = logging.getLogger(__name__)
 
+def _finish_buffer(request, request_id):
+    """ End the buffer of `request` : its pending items are dropped, its consumer (waiting or not) reads its end """
+    def finish():
+        try:
+            while True: buffer.get_nowait()
+        except (queue.Empty, asyncio.QueueEmpty):
+            pass
+        buffer.put_nowait({'id' : request_id, 'type' : 'status', 'content' : 'finished'})
+
+    buffer = request['buffer']
+    if 'loop' in request:   request['loop'].call_soon_threadsafe(finish)
+    else:                   finish()
+
 def _is_finished(item):
     """ Whether `item` is the 'finished' status, the last message of a request """
     return item.get('type') == 'status' and item.get('content') == 'finished'
@@ -88,11 +101,16 @@ class ParentRequestManager(RequestManager):
         self._stopped = True
 
     def abort_request(self, request_id):
-        # the entry is dropped right away : the consumer stops reading after an abort, so the
-        # end-of-request messages would never be consumed (late items are skipped in `put`)
+        # the entry is dropped right away (late items are skipped in `put`) : for its consumer, the request is
+        # finished (see `_get_request`), a consumer waiting for its next item being woken up
         self._aborted.add(request_id)
-        self._requests.pop(request_id, None)
-        self.send_action(request_id, 'stop')
+        request = self._requests.pop(request_id, None)
+        if request is not None: _finish_buffer(request, request_id)
+        try:
+            self.send_action(request_id, 'stop')
+        except OSError:
+            # the child process is over, and its requests with it
+            logger.info('Request {} was already over'.format(request_id))
     
     def finalize_request(self, request_id):
         self.send_action(request_id, 'finalize')
@@ -180,8 +198,18 @@ class ParentRequestManager(RequestManager):
 
         return item
 
+    def _get_request(self, request_id):
+        """ The entry of the request `request_id` : finished if it was aborted, a `KeyError` if it is unknown """
+        request = self._requests.get(request_id, None)
+        if request is not None: return request
+        if request_id not in self._aborted: raise KeyError(request_id)
+
+        request = {'buffer' : queue.Queue()}
+        _finish_buffer(request, request_id)
+        return request
+
     def get(self, request_id, ** kwargs):
-        request = self._requests[request_id]
+        request = self._get_request(request_id)
         
         if logger.isEnabledFor(logging.DEBUG):
             logger.debug('Start waiting on buffer {}'.format(request_id))
@@ -197,7 +225,7 @@ class ParentRequestManager(RequestManager):
     
     def get_nowait(self, request_id):
         try:
-            return self.handle_item(request_id, self._requests[request_id]['buffer'].get_nowait())
+            return self.handle_item(request_id, self._get_request(request_id)['buffer'].get_nowait())
         except (queue.Empty, asyncio.QueueEmpty):
             raise queue.Empty
     
@@ -205,7 +233,8 @@ class ParentRequestManager(RequestManager):
         if logger.isEnabledFor(logging.DEBUG):
             logger.debug('Start waiting from buffer {}'.format(request_id))
 
-        item = await self._requests[request_id]['buffer'].get()
+        request = self._get_request(request_id)
+        item = await request['buffer'].get() if 'loop' in request else request['buffer'].get_nowait()
         
         if logger.isEnabledFor(logging.DEBUG):
             logger.debug('Get item from buffer {}'.format(request_id))
@@ -218,7 +247,8 @@ class ParentRequestManager(RequestManager):
             while not self._stopped:
                 msg = self.pipe.recv()
                 self.put(msg['id'], msg)
-        except EOFError:
+        except (EOFError, OSError):
+            # the child process is over (Windows, and a process killed, reset the pipe)
             pass
     
 class ChildRequestManager(RequestManager):

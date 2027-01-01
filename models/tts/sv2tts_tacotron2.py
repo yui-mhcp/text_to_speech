@@ -134,10 +134,6 @@ class SV2TTSTacotron2(Tacotron2):
     def embed(self, data, ** kwargs):
         return self.encoder.embed(data, ** kwargs)
     
-    def embed_dataset(self, * args, ** kwargs):
-        return self.encoder.embed_dataset(* args, ** kwargs)
-
-    
     def get_speaker_embedding(self, data):
         """ This function is used in `encode_data` and must return a single embedding """
         if isinstance(data, list):

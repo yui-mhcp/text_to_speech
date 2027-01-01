@@ -21,7 +21,8 @@ import pytest
 
 from utils.text import Tokenizer
 from runtimes import Runtime, EngineFailure, ContextLengthError, build_runtime
-from runtimes.llama_cpp.server import SERVER_VARIABLE, find_server, model_args
+from runtimes.llama_cpp import server as server_module
+from runtimes.llama_cpp.server import SERVER_VARIABLE, LlamaServer, find_server, model_args
 from runtimes.utils.stop_watcher import StopWatcher
 
 from . import _fake_llama_server as fake
@@ -62,7 +63,8 @@ def serve(tokenizer):
 
 @pytest.fixture
 def binary(tmp_path, monkeypatch):
-    """ The fake server as a `llama-server` binary """
+    """ The fake server as a `llama-server` binary (a shell script) """
+    if sys.platform == 'win32': pytest.skip('needs a shell script')
     path = tmp_path / 'llama-server'
     path.write_text('#!/bin/sh\nexec {} {} "$@"\n'.format(sys.executable, fake.__file__))
     path.chmod(0o755)
@@ -275,6 +277,55 @@ def test_the_server_does_not_outlive_its_owner(binary):
     )], cwd = ROOT, timeout = 60)
     assert wait_dead(int(binary.read_text()))
 
+""" The progress of a start """
+
+def download(* files):
+    """ The event of the `(done, total)` of each file """
+    return {'event' : 'download_progress', 'data' : {'progress' : {
+        'http://hub/{}.gguf'.format(i) : {'done' : done, 'total' : total} for i, (done, total) in enumerate(files)
+    }}}
+
+def load(stage, value):
+    return {'event' : 'status_change', 'data' : {
+        'status' : 'loading', 'progress' : {'stages' : ['text_model', 'mmproj_model'], 'current' : stage, 'value' : value}
+    }}
+
+@pytest.fixture
+def reported(monkeypatch):
+    reports = []
+    monkeypatch.setattr(Runtime, 'on_progress', lambda * progress: reports.append(progress))
+    return reports
+
+LOADING = [
+    download((0, 60), (10, 40)), download((30, 60), (40, 40)), {'event' : 'download_finished'},
+    {'event' : 'status_change', 'data' : {'status' : 'loading'}}, load('text_model', 0.5), load('mmproj_model', 0.5)
+]
+
+def test_the_progress_of_the_download_then_of_the_loading_is_reported(reported, monkeypatch):
+    monkeypatch.setattr(server_module, 'PROGRESS_INTERVAL', 0.)
+    with FakeLlamaServer(loading = LOADING) as server:
+        LlamaServer(server.url).wait_ready(10)
+        # nobody listens to a server once it is ready
+        assert server.disconnected.wait(5)
+    assert reported == [
+        ('download', 10, 100), ('download', 70, 100), ('load', 0.25, 1), ('load', 0.75, 1)
+    ]
+
+def test_the_reports_are_spaced_out_within_a_stage(reported):
+    with FakeLlamaServer(loading = LOADING) as server: LlamaServer(server.url).wait_ready(10)
+    assert reported == [('download', 10, 100), ('load', 0.25, 1)]
+
+@pytest.mark.parametrize('kwargs', (
+    {'loading' : [], 'tells_progress' : False}, {'loading' : [download(), {'event' : 'other', 'data' : {'progress' : {'a' : 1}}}]}
+), ids = ('an older server', 'unknown events'))
+def test_a_start_without_known_progress(reported, kwargs):
+    with FakeLlamaServer(** kwargs) as server: LlamaServer(server.url).wait_ready(10)
+    assert not reported
+
+def test_nothing_is_asked_when_nobody_listens():
+    with FakeLlamaServer(loading = LOADING) as server:
+        assert LlamaServer(server.url)._follow_progress() is False
+
 """ Embeddings """
 
 @pytest.fixture
@@ -295,3 +346,17 @@ def test_a_text_too_long_to_embed(embedder):
 
 def test_stop_watcher_needs_a_tokenizer():
     with pytest.raises(ValueError): StopWatcher('a', None, 1)
+
+def test_a_ctrl_c_never_reaches_the_server(monkeypatch):
+    from runtimes.llama_cpp import server
+
+    monkeypatch.setattr(server.os, 'name', 'posix')
+    options = server._detached()
+    monkeypatch.undo()
+    assert options == {'start_new_session' : True}
+
+    monkeypatch.setattr(server.subprocess, 'CREATE_NEW_PROCESS_GROUP', 512, raising = False)
+    monkeypatch.setattr(server.os, 'name', 'nt')
+    options = server._detached()
+    monkeypatch.undo()
+    assert options == {'creationflags' : 512}

@@ -85,7 +85,7 @@ def restore_legacy_model(model, config, compile = False):
 
     logger.info('`model` successfully restored !')
 
-    if config['losses']:
+    if compile and config['losses']:
         if '{}_optimizer'.format(key) in config.get('optimizers', {}):
             for k in ('optimizers', 'losses', 'metrics'):
                 if len(config[k]) > 0: config[k] = list(config[k].values())[0]

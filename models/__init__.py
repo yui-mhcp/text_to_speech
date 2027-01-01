@@ -27,6 +27,8 @@ def get_pretrained(name, ** kwargs):
         `name` may be a `dict` holding the `name` of the model and the arguments of its constructor (which replace the
         saved ones). With a `class` (`{module}:{class}`, e.g. `models.nlu.qwen3_5:Qwen3_5`), the model is created if
         it does not exist yet, and only this module is imported.
+
+        A published model (see `models.core.utils.hub`) is downloaded at its first use, if it is not available locally.
     """
     if isinstance(name, dict):
         kwargs  = {** kwargs, ** name}
@@ -39,6 +41,7 @@ def get_pretrained(name, ** kwargs):
         globals()[class_name] = model_class
         return model_class(name = name, ** kwargs)
 
+    ensure_pretrained(name)
     model_class = get_model_class(name)
     if model_class is None:
         print_pretrained()

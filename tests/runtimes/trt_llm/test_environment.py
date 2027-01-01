@@ -24,7 +24,7 @@ _CACHE_VARIABLES = (
 
 def test_every_startup_cache_lives_in_the_directory_of_the_version(tmp_path, monkeypatch):
     """ the weight snapshots included : a snapshot replaces those of its checkpoint in its own directory """
-    monkeypatch.setenv('HOME', str(tmp_path))
+    for name in ('HOME', 'USERPROFILE'): monkeypatch.setenv(name, str(tmp_path))
     monkeypatch.setattr(environment, 'get_module_version', lambda name: '9.9.9rc1+abc')
     for name in _CACHE_VARIABLES: monkeypatch.delenv(name, raising = False)
     monkeypatch.setenv('TLLM_AUTOTUNER_CACHE_PATH', '/explicit/cache.json')

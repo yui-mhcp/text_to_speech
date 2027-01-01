@@ -23,6 +23,10 @@ from .stream import STOP, KEEP_ALIVE, IS_RUNNING, DataWithResult, _locked_proper
 
 logger = logging.getLogger(__name__)
 
+# how long a terminated process may take to exit before being killed : it may ignore the signal (e.g. the handler
+# inherited from its parent), or be blocked in a native call
+TERMINATE_TIMEOUT   = 2.
+
 _processes  = {}
 _global_mutex   = RLock()
 
@@ -319,7 +323,10 @@ class Process(metaclass = MetaProcess):
             self._stopped   = True
 
             self.process.terminate()
-            self.process.join()
+            self.process.join(TERMINATE_TIMEOUT)
+            if self.process.is_alive():
+                self.process.kill()
+                self.process.join()
             self.output_stream.put(STOP)
 
             self._exitcode = self.process.exitcode

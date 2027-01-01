@@ -16,6 +16,10 @@ from abc import ABCMeta, abstractmethod
 
 logger = logging.getLogger(__name__)
 
+# the stages of the loading of an engine (see `Runtime.on_progress`)
+DOWNLOAD    = 'download'
+LOAD    = 'load'
+
 class EngineFailure(RuntimeError):
     """
         The engine of a runtime is dead : it serves no request until it is loaded again. Unlike
@@ -42,6 +46,11 @@ class Runtime(metaclass = ABCMeta):
     # the failure is only raised. This is where the owner of the process decides what a dead
     # engine means for it, e.g. the sub-process of a served model exits to get loaded again
     on_engine_failure   = None
+
+    # `callable(stage, done, total)` called, from any thread, while an engine is loaded, by the runtimes which know its
+    # progress : `DOWNLOAD` (in bytes), then `LOAD` (the share loaded, of a `total` of 1). Set on `Runtime` itself, as
+    # there is no instance yet. `None` (default) : nobody listens
+    on_progress = None
 
     # Whether the runtime supports training (weights update). Inference-only runtimes
     # (TRT, ONNX, ...) keep it `False`; only `KerasRuntime` overrides it to `True`.

@@ -12,8 +12,9 @@
 """ Pure-``pytest`` tests for :mod:`custom_train_objects.metrics`.
 
 Covers the ``get_metrics`` factory (registry resolution + serialization round-trip)
-and the behaviour of the two custom metrics : ``TextAccuracy`` (masked token
-accuracy + exact-match) and ``EER`` (equal-error-rate on top of keras ``AUC``).
+and the behaviour of the custom metrics : ``TextAccuracy`` (masked token accuracy +
+exact-match), ``EER`` (equal-error-rate on top of keras ``AUC``) and ``GE2EMetric``
+(speaker identification / verification from the similarity with the centroids).
 
 Builds keras metrics -> marked ``keras`` and skipped when the backend is missing.
 """
@@ -28,7 +29,9 @@ from custom_train_objects.metrics import get_metrics
 from ._helpers import normalize_object, optional_object, optional_param, requires
 
 # each sub-project only ships the metrics it uses
-TextAccuracy, EER = (optional_object(metrics, name) for name in ('TextAccuracy', 'EER'))
+TextAccuracy, EER, GE2EMetric = (
+    optional_object(metrics, name) for name in ('TextAccuracy', 'EER', 'GE2EMetric')
+)
 
 pytestmark = pytest.mark.keras
 
@@ -38,6 +41,7 @@ pytestmark = pytest.mark.keras
 @pytest.mark.parametrize('name,metric', [
     optional_param('TextAccuracy', TextAccuracy, pad_value = 0, eos_value = -1, id = 'text_accuracy'),
     optional_param('EER', EER, id = 'eer'),
+    optional_param('GE2EMetric', GE2EMetric, mode = 'contrast', distance_metric = 'euclidian', id = 'ge2e'),
 ])
 def test_metric_serialization_roundtrip(name, metric, asserts):
     rebuilt = get_metrics(keras.metrics.serialize(metric))
@@ -126,3 +130,35 @@ def test_eer_perfect_separation(asserts):
 
     assert float(keras.ops.convert_to_numpy(res['eer'])) < 0.1
     assert 0.9 < float(keras.ops.convert_to_numpy(res['auc'])) <= 1.0
+
+
+# --- GE2EMetric --------------------------------------------------------------------
+
+def _ge2e_batch(separated):
+    """ 2 speakers with 4 samples each : one cluster per speaker, or the speakers mixed in both clusters """
+    clusters    = [0] * 4 + [1] * 4 if separated else [0, 0, 1, 1] * 2
+    centers     = np.array([[1., 0.], [0., 1.]], dtype = np.float32)
+    noise       = np.random.default_rng(0).normal(scale = 0.01, size = (8, 2)).astype(np.float32)
+    return np.array([[0] * 4, [1] * 4], dtype = np.int32), centers[clusters] + noise
+
+@requires(GE2EMetric, 'GE2EMetric')
+@pytest.mark.parametrize('distance_metric', ['cosine', 'euclidian'])
+def test_ge2e_softmax(distance_metric):
+    metric  = GE2EMetric(mode = 'softmax', distance_metric = distance_metric)
+    metric.update_state(* _ge2e_batch(True))
+    assert float(metric.result()) == 1.
+
+    metric.reset_state()
+    metric.update_state(* _ge2e_batch(False))
+    assert float(metric.result()) < 0.5
+
+@requires(GE2EMetric, 'GE2EMetric')
+@pytest.mark.parametrize('distance_metric', ['cosine', 'euclidian'])
+def test_ge2e_contrast(distance_metric):
+    metric  = GE2EMetric(mode = 'contrast', distance_metric = distance_metric)
+    metric.update_state(* _ge2e_batch(True))
+    assert float(metric.result()['eer']) < 0.1
+
+    metric.reset_state()
+    metric.update_state(* _ge2e_batch(False))
+    assert float(metric.result()['eer']) > 0.4

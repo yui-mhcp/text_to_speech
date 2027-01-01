@@ -30,13 +30,20 @@ class FakeLlamaServer:
     """
         `replies` : one entry per request, a list of `(token id, bytes of the token)`. A generation ends on `EOS`, or
         after `n_predict` tokens. The last reply is repeated.
+        `loading` : the events of its progress, told once by `/models/sse` before it is ready (`None` : ready at once).
+        `tells_progress = False` : an older server, without this path, ready after a few requests
     """
-    def __init__(self, replies = (), *, port = 0, api_key = None, n_ctx = 128, vision = True, embed = None):
+    def __init__(self, replies = (), *, port = 0, api_key = None, n_ctx = 128, vision = True, embed = None,
+                 loading = None, tells_progress = True):
         self.replies    = list(replies)
         self.api_key    = api_key
         self.n_ctx      = n_ctx
         self.vision     = vision
         self.embed      = embed or (lambda tokens: [float(len(tokens)), float(tokens[0])])
+
+        self.loading    = loading
+        self.tells_progress = tells_progress
+        self.n_refused  = 0
 
         self.bodies     = []
         self.disconnected   = threading.Event()
@@ -109,7 +116,29 @@ class _Handler(BaseHTTPRequestHandler):
     def error(self, status, kind, ** kwargs):
         self.answer({'error' : {'code' : status, 'message' : kind, 'type' : kind, ** kwargs}}, status)
 
+    def tell_loading(self):
+        state = self.server_state
+        self.send_response(200)
+        self.end_headers()
+        for event in state.loading:
+            self.wfile.write('data: {}\n\n'.format(json.dumps(event)).encode())
+            self.wfile.flush()
+        state.loading = None
+        # the real one keeps the connection open
+        try:
+            while not state.disconnected.wait(0.02):
+                self.wfile.write(b':\n\n')
+                self.wfile.flush()
+        except OSError:
+            state.disconnected.set()
+
     def do_GET(self):
+        state = self.server_state
+        if state.loading is not None:
+            if state.tells_progress and self.path == '/models/sse': return self.tell_loading()
+            state.n_refused += 1
+            if not state.tells_progress and state.n_refused > 3: state.loading = None
+            return self.error(503, 'unavailable_error')
         self.answer(self.server_state.props() if self.path == '/props' else {'status' : 'ok'})
 
     def do_POST(self):

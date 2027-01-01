@@ -15,7 +15,7 @@ import logging
 from utils import dump_json, load_json
 from custom_train_objects import CheckpointManager, History
 
-from ..utils import is_model_name, migrate_legacy_history_file, restore_legacy_model
+from ..utils import ensure_pretrained, migrate_legacy_history_file, restore_legacy_model
 from ...weights_converter import name_based_partial_transfer_learning
 
 logger = logging.getLogger(__name__)
@@ -124,7 +124,7 @@ class ModelCheckpointMixin:
             **Important note** : the pretrained model is loaded on CPU, so it is highly recommended to restart the kernel before using the new instance to free memory
         """
         if isinstance(pretrained, str):
-            if not is_model_name(pretrained):
+            if not ensure_pretrained(pretrained):
                 raise ValueError('The model `{}` is not available'.format(pretrained))
 
             import keras

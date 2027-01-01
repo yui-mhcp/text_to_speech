@@ -98,3 +98,28 @@ def test_text_loss_ignores_padding(asserts):
         loss(y_true, K.convert_to_tensor(altered)),
         max_err = 1e-5
     )
+
+
+# --- GE2ELoss : the speakers have to be separated ----------------------------------
+
+@requires(GE2ELoss, 'GE2ELoss')
+@pytest.mark.parametrize('mode', ['softmax', 'contrast'])
+@pytest.mark.parametrize('distance_metric', ['cosine', 'euclidian'])
+def test_ge2e_loss_favors_separated_speakers(mode, distance_metric):
+    centers = np.array([[1., 0.], [0., 1.]], dtype = np.float32)
+    noise   = np.random.default_rng(0).normal(scale = 0.01, size = (6, 2)).astype(np.float32)
+    y_true  = np.array([[0] * 3, [1] * 3], dtype = np.int32)
+
+    loss    = GE2ELoss(mode = mode, distance_metric = distance_metric)
+    separated, mixed = (
+        float(loss(y_true, centers[clusters] + noise)) for clusters in ([0, 0, 0, 1, 1, 1], [0, 1, 0, 1, 0, 1])
+    )
+    assert np.isfinite(separated) and separated < mixed
+
+@requires(GE2ELoss, 'GE2ELoss')
+def test_ge2e_loss_is_finite_for_identical_samples():
+    """ The distance of a sample to its centroid is then 0, up to a (possibly negative) rounding error """
+    vectors = np.random.default_rng(0).normal(size = (8, 1, 256)).astype(np.float32)
+    vectors = np.reshape(np.repeat(vectors / np.linalg.norm(vectors, axis = -1, keepdims = True), 4, axis = 1), [-1, 256])
+    y_true  = np.repeat(np.arange(8, dtype = np.int32)[:, None], 4, axis = 1)
+    assert np.isfinite(float(GE2ELoss(distance_metric = 'euclidian')(y_true, vectors)))

@@ -41,6 +41,7 @@ dependencies = [
     "msgspec",          # utils/file_utils.py: fast json (guarded by try/except)
     "scikit-learn",     # utils/plot_utils.py + utils/datasets/builder.py
     "umap-learn",       # utils/plot_utils.py: embeddings projection
+    "huggingface_hub",  # models/core/utils/hub.py: download of the published models
     # --- audio (core: mel-spectrogram, audio I/O, playback) ------------------
     "librosa",          # utils/audio/{audio_io,stft}.py
     "scipy",            # utils/audio/{audio_io,audio_processing,stft}.py

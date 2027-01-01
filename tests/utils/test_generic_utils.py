@@ -18,7 +18,7 @@ Written as plain module-level functions + ``@pytest.mark.parametrize`` (no
 
 Covers, following the mirror-tree convention (each helper is tested next to the
 module it lives in, ``utils/generic_utils.py``) :
-  - data conversion : ``to_json``, ``convert_to_str``, ``time_to_string`` ;
+  - data conversion : ``to_json``, ``convert_to_str``, ``time_to_string``, ``generation_to_string`` ;
   - iteration       : ``create_iterable`` (moved here from ``test_stream``) ;
   - ``inspect`` utilities : ``get_fn_name`` / ``get_args`` / ``get_kwargs`` /
     ``get_annotations`` / ``has_args`` / ``has_kwargs`` / ``signature_to_str`` /
@@ -46,7 +46,7 @@ from functools import partial
 from dataclasses import dataclass
 
 from utils.generic_utils import (
-    to_json, convert_to_str, time_to_string, create_iterable,
+    to_json, convert_to_str, time_to_string, generation_to_string, create_iterable,
     get_fn_name, get_args, get_kwargs, get_annotations,
     has_args, has_kwargs, signature_to_str, get_enum_item, resolve_hf_snapshot,
 )
@@ -205,6 +205,13 @@ def test_convert_to_str_numeric_array_warns(caplog, asserts):
 ])
 def test_time_to_string(seconds, target):
     assert time_to_string(seconds) == target
+
+def test_generation_to_string():
+    text = generation_to_string(10, 4.)
+    assert text.startswith('10 tokens') and time_to_string(4.) in text and '2.500 tokens/sec' in text
+    # no measured time : no speed
+    text = generation_to_string(10, 0.)
+    assert text.startswith('10 tokens') and 'tokens/sec' not in text
 
 
 # --- inspect utilities -------------------------------------------------------------

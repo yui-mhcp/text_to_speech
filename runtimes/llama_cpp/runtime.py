@@ -17,7 +17,7 @@ import threading
 import numpy as np
 
 from loggers import timer
-from utils.generic_utils import time_to_string
+from utils.generic_utils import generation_to_string
 from ..runtime import Runtime, EngineFailure
 from ..utils.stop_watcher import StopWatcher
 from .server import connect, model_args
@@ -243,11 +243,9 @@ class LlamaCppRuntime(Runtime):
         t0 = time.perf_counter()
         result = stream.consume()
         if logger.isEnabledFor(logging.INFO):
-            t1 = time.perf_counter()
-            n  = sum(len(beam) for beams in result for beam in beams)
-            logger.info('[llama.cpp] {} tokens generated in {} ({:.3f} tokens/sec)'.format(
-                n, time_to_string(t1 - t0), n / (t1 - t0)
-            ))
+            seconds = time.perf_counter() - t0
+            n       = sum(len(beam) for beams in result for beam in beams)
+            logger.info('[llama.cpp] {}'.format(generation_to_string(n, seconds)))
         return result
 
     def prepare_inputs(self, inputs, tokenizer, multi_modal_data = None):
